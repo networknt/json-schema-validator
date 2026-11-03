@@ -91,6 +91,15 @@ public class OutputUnit {
         this.errors = errors;
     }
 
+    /**
+     * The annotations, by keyword.
+     * <p>
+     * The value of an annotation whose keyword holds an object, an array or a JSON
+     * null is a copy that every unit reporting the same schema node shares, so it
+     * must be treated as read-only: changing it changes it in the other units.
+     *
+     * @return the annotations
+     */
     public Map<String, Object> getAnnotations() {
         return annotations;
     }
@@ -99,6 +108,12 @@ public class OutputUnit {
         this.annotations = annotations;
     }
 
+    /**
+     * The dropped annotations, by keyword, sharing values as {@link #getAnnotations()}
+     * does.
+     *
+     * @return the dropped annotations
+     */
     public Map<String, Object> getDroppedAnnotations() {
         return droppedAnnotations;
     }
