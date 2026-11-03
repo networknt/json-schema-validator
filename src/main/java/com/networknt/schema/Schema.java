@@ -1639,6 +1639,18 @@ public class Schema implements Validator {
                     }
                 }
             }
+            if (keywordErrors.size() > currentErrors) {
+                // Failed with assertion set result and drop all annotations from this schema
+                // and all subschemas
+                List<Annotation> annotations = executionContext.getAnnotations().asMap().get(instanceLocation);
+                if (annotations != null) {
+                    for (Annotation annotation : annotations) {
+                        if (annotation.getEvaluationPath().startsWith(executionContext.getEvaluationPath())) {
+                            annotation.setValid(false);
+                        }
+                    }
+                }
+            }
         } catch (RuntimeException | java.lang.Error failure) {
             executionContext.preserveEvaluationAbort(failure);
             throw failure;
