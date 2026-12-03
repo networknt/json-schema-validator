@@ -43,6 +43,19 @@ class IriCharacterFormatTest {
             "http://x/?q=\uFFFE | false",
             "http://x/\uD800 | false",
             "about:#\uFFFF | false",
+            // ucschar boundaries: U+FFEF, and no U+FFF0 to U+FFFD
+            "http://x/\uFFEF | true",
+            "http://x/\uFFF0 | false",
+            "http://x/a\uFFFDb | false",
+            // supplementary planes: emoji, U+xFFFE, and no U+E0000 to U+E0FFF
+            "http://x/\uD83D\uDE00 | true",
+            "http://x/\uD83F\uDFFE | false",
+            "http://x/\uDB40\uDD00 | false",
+            "http://x/\uDB43\uDFFF | false",
+            "http://x/\uDB44\uDC00 | true",
+            // the upper end of iprivate
+            "http://x/?\uDBFF\uDFFD | true",
+            "http://x/?\uDBFF\uDFFE | false",
     })
     void iri(String value, boolean valid) {
         assertEquals(valid, IRI.matches(null, value), value);
