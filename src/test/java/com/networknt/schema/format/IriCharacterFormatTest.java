@@ -16,6 +16,7 @@
 package com.networknt.schema.format;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -27,6 +28,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 class IriCharacterFormatTest {
     private static final Format IRI = new IriFormat();
     private static final Format IRI_REFERENCE = new IriReferenceFormat();
+    private static final Format URI = new UriFormat();
+    private static final Format URI_REFERENCE = new UriReferenceFormat();
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
@@ -56,6 +59,21 @@ class IriCharacterFormatTest {
             // the upper end of iprivate
             "http://x/?\uDBFF\uDFFD | true",
             "http://x/?\uDBFF\uDFFE | false",
+            // the lower end of U+FDF0 to U+FFEF, and the end of the plane-15 iprivate range
+            "http://x/\uFDEF | false",
+            "http://x/\uFDF0 | true",
+            "http://x/?\uDBBF\uDFFD | true",
+            "http://x/?\uDBBF\uDFFE | false",
+            // Unicode space characters are ucschar, although java.net.URI cannot parse them
+            "http://x/a\u00A0b | true",
+            "http://x/a\u2028b | true",
+            "http://x/a\u3000b?\u3000#\u3000 | true",
+            "http://a\u00A0b/ | true",
+            "http://\u3000@example.com/ | true",
+            "about:#\u00A0 | true",
+            "http://x/a b | false",
+            "http://x/a\u0085b | false",
+            "http://x/\u00A0\u202E | false",
     })
     void iri(String value, boolean valid) {
         assertEquals(valid, IRI.matches(null, value), value);
@@ -67,8 +85,22 @@ class IriCharacterFormatTest {
             "#\uFFFE | false",
             "/a\uE000 | false",
             "/a\u00E9 | true",
+            "/a\u00A0b | true",
+            "//a\u3000b/c\u2028d | true",
+            "/a\u0085b | false",
     })
     void iriReference(String value, boolean valid) {
         assertEquals(valid, IRI_REFERENCE.matches(null, value), value);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "http://x/a\u00A0b",
+            "http://a\u3000b/",
+            "about:#\u2028",
+    })
+    void uriRejectsSpaceChars(String value) {
+        assertFalse(URI.matches(null, value), value);
+        assertFalse(URI_REFERENCE.matches(null, value), value);
     }
 }
