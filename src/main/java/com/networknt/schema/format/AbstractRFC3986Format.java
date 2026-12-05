@@ -2,6 +2,7 @@ package com.networknt.schema.format;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
 import java.util.regex.Pattern;
 
 import com.networknt.schema.ExecutionContext;
@@ -10,6 +11,8 @@ import com.networknt.schema.ExecutionContext;
  * {@link Format} for RFC 3986 Uniform Resource Identifier (URI): Generic Syntax.
  */
 public abstract class AbstractRFC3986Format implements Format {
+    private static final char[] HEX = "0123456789ABCDEF".toCharArray();
+
     /**
      * RFC 3986 section 3.1: {@code scheme = ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )}, followed by {@code ":"}.
      */
@@ -24,8 +27,9 @@ public abstract class AbstractRFC3986Format implements Format {
 
     @Override
     public final boolean matches(ExecutionContext executionContext, String value) {
+        String parsed = isInternationalized() ? encodeSpaceChars(value) : value;
         try {
-            URI uri = new URI(value);
+            URI uri = new URI(parsed);
             String authority = uri.getRawAuthority();
             if (authority != null && !isValidAuthority(authority)) {
                 return false;
@@ -34,7 +38,8 @@ public abstract class AbstractRFC3986Format implements Format {
         } catch (URISyntaxException e) {
             // Since JDK 25 the input of the exception can be trimmed, or empty, depending on the
             // jdk.includeInExceptions security property, so pass on the value as it is
-            return handleException(new URISyntaxException(value, e.getReason(), e.getIndex()));
+            int index = parsed == value ? e.getIndex() : originalIndex(value, e.getIndex());
+            return handleException(new URISyntaxException(value, e.getReason(), index));
         }
     }
 
@@ -45,6 +50,59 @@ public abstract class AbstractRFC3986Format implements Format {
      * @return true if matches
      */
     protected abstract boolean validate(URI uri);
+
+    /**
+     * Parses the value. {@link URI} rejects any character for which {@link Character#isSpaceChar(int)} is true, but
+     * the non-ASCII ones, such as U+00A0, U+2028 and U+3000, are RFC 3987 {@code ucschar}, so an IRI format
+     * percent-encodes them first. None of them is a bidirectional formatting character.
+     */
+    private URI parse(String value) throws URISyntaxException {
+        return new URI(isInternationalized() ? encodeSpaceChars(value) : value);
+    }
+
+    /**
+     * Maps an index into {@code encodeSpaceChars(value)} back to the index of the same character in the value.
+     */
+    private static int originalIndex(String value, int encodedIndex) {
+        if (encodedIndex < 0) {
+            return encodedIndex;
+        }
+        int encoded = 0;
+        int i = 0;
+        while (i < value.length()) {
+            int cp = value.codePointAt(i);
+            int next = i + Character.charCount(cp);
+            encoded += cp >= 0x80 && Character.isSpaceChar(cp)
+                    ? 3 * value.substring(i, next).getBytes(StandardCharsets.UTF_8).length
+                    : next - i;
+            if (encodedIndex < encoded) {
+                return i;
+            }
+            i = next;
+        }
+        return value.length();
+    }
+
+    private static String encodeSpaceChars(String value) {
+        StringBuilder result = null;
+        int i = 0;
+        while (i < value.length()) {
+            int cp = value.codePointAt(i);
+            int next = i + Character.charCount(cp);
+            if (cp >= 0x80 && Character.isSpaceChar(cp)) {
+                if (result == null) {
+                    result = new StringBuilder(value.length() + 16).append(value, 0, i);
+                }
+                for (byte b : value.substring(i, next).getBytes(StandardCharsets.UTF_8)) {
+                    result.append('%').append(HEX[(b >> 4) & 0xF]).append(HEX[b & 0xF]);
+                }
+            } else if (result != null) {
+                result.append(value, i, next);
+            }
+            i = next;
+        }
+        return result == null ? value : result.toString();
+    }
 
     private boolean check(URI uri) {
         return !containsMisplacedBracket(uri) && !(isInternationalized() && containsNonIriCharacter(uri.toString()))
@@ -69,7 +127,7 @@ public abstract class AbstractRFC3986Format implements Format {
         int hash = value.indexOf('#');
         int end = hash == -1 ? value.length() : hash;
         try {
-            URI uri = new URI(value.substring(0, end) + "/" + value.substring(end));
+            URI uri = parse(value.substring(0, end) + "/" + value.substring(end));
             return check(uri);
         } catch (URISyntaxException invalid) {
             // for example, a fragment with a character that is not allowed
@@ -97,7 +155,9 @@ public abstract class AbstractRFC3986Format implements Format {
 
     /**
      * Determines if the value may contain the non-ASCII characters RFC 3987 allows in an IRI: {@code ucschar}, and
-     * {@code iprivate} in the query. Other non-ASCII characters are then rejected anywhere in the value.
+     * {@code iprivate} in the query. Other non-ASCII characters are then rejected anywhere in the value. Non-ASCII
+     * space characters, such as U+00A0, are percent-encoded before parsing, since {@link URI} cannot parse them, so
+     * {@link #validate(URI)} receives the path {@code /a%C2%A0b} for {@code http://x/a\u00A0b}.
      * {@link AbstractRFC3987Format} returns true.
      *
      * @return true for the IRI formats
