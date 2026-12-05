@@ -27,8 +27,9 @@ public abstract class AbstractRFC3986Format implements Format {
 
     @Override
     public final boolean matches(ExecutionContext executionContext, String value) {
+        String parsed = isInternationalized() ? encodeSpaceChars(value) : value;
         try {
-            URI uri = parse(value);
+            URI uri = new URI(parsed);
             String authority = uri.getRawAuthority();
             if (authority != null && !isValidAuthority(authority)) {
                 return false;
@@ -37,7 +38,8 @@ public abstract class AbstractRFC3986Format implements Format {
         } catch (URISyntaxException e) {
             // Since JDK 25 the input of the exception can be trimmed, or empty, depending on the
             // jdk.includeInExceptions security property, so pass on the value as it is
-            return handleException(new URISyntaxException(value, e.getReason(), e.getIndex()));
+            int index = parsed == value ? e.getIndex() : originalIndex(value, e.getIndex());
+            return handleException(new URISyntaxException(value, e.getReason(), index));
         }
     }
 
@@ -56,6 +58,29 @@ public abstract class AbstractRFC3986Format implements Format {
      */
     private URI parse(String value) throws URISyntaxException {
         return new URI(isInternationalized() ? encodeSpaceChars(value) : value);
+    }
+
+    /**
+     * Maps an index into {@code encodeSpaceChars(value)} back to the index of the same character in the value.
+     */
+    private static int originalIndex(String value, int encodedIndex) {
+        if (encodedIndex < 0) {
+            return encodedIndex;
+        }
+        int encoded = 0;
+        int i = 0;
+        while (i < value.length()) {
+            int cp = value.codePointAt(i);
+            int next = i + Character.charCount(cp);
+            encoded += cp >= 0x80 && Character.isSpaceChar(cp)
+                    ? 3 * value.substring(i, next).getBytes(StandardCharsets.UTF_8).length
+                    : next - i;
+            if (encodedIndex < encoded) {
+                return i;
+            }
+            i = next;
+        }
+        return value.length();
     }
 
     private static String encodeSpaceChars(String value) {
@@ -130,7 +155,9 @@ public abstract class AbstractRFC3986Format implements Format {
 
     /**
      * Determines if the value may contain the non-ASCII characters RFC 3987 allows in an IRI: {@code ucschar}, and
-     * {@code iprivate} in the query. Other non-ASCII characters are then rejected anywhere in the value.
+     * {@code iprivate} in the query. Other non-ASCII characters are then rejected anywhere in the value. Non-ASCII
+     * space characters, such as U+00A0, are percent-encoded before parsing, since {@link URI} cannot parse them, so
+     * {@link #validate(URI)} receives the path {@code /a%C2%A0b} for {@code http://x/a\u00A0b}.
      * {@link AbstractRFC3987Format} returns true.
      *
      * @return true for the IRI formats

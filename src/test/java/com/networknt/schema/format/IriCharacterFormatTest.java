@@ -18,6 +18,9 @@ package com.networknt.schema.format;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
+import java.net.URISyntaxException;
+
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -74,6 +77,10 @@ class IriCharacterFormatTest {
             "http://x/a b | false",
             "http://x/a\u0085b | false",
             "http://x/\u00A0\u202E | false",
+            // where ucschar is not allowed: the port, an IP-literal and the scheme
+            "http://x:\u00A080/ | false",
+            "http://[\u3000::1]/ | false",
+            "h\u00A0ttp://x/ | false",
     })
     void iri(String value, boolean valid) {
         assertEquals(valid, IRI.matches(null, value), value);
@@ -102,5 +109,22 @@ class IriCharacterFormatTest {
     void uriRejectsSpaceChars(String value) {
         assertFalse(URI.matches(null, value), value);
         assertFalse(URI_REFERENCE.matches(null, value), value);
+    }
+
+    @Test
+    void exceptionIndexPointsIntoValue() {
+        String value = "http://x/\u3000\u3000a b";
+        URISyntaxException[] exception = new URISyntaxException[1];
+        Format format = new IriFormat() {
+            @Override
+            protected boolean handleException(URISyntaxException e) {
+                exception[0] = e;
+                return super.handleException(e);
+            }
+        };
+        assertFalse(format.matches(null, value));
+        assertEquals(value, exception[0].getInput());
+        assertEquals(12, exception[0].getIndex());
+        assertEquals(' ', value.charAt(exception[0].getIndex()));
     }
 }
