@@ -69,6 +69,13 @@ public class SchemaLoader {
     protected final Predicate<AbsoluteIri> allow;
     protected final Predicate<AbsoluteIri> block;
 
+    /**
+     * Used in place of an {@link IriResourceLoader} without a redirect filter, such as
+     * {@link IriResourceLoader#getInstance()}: applies {@link #isAllowed(AbsoluteIri)} to each redirect target. Null
+     * if there are no allow or block predicates.
+     */
+    private final IriResourceLoader redirectPolicyLoader;
+
     public SchemaLoader(ResourceLoader resourceLoader) {
         this(Collections.emptyList(), Collections.singletonList(resourceLoader));
     }
@@ -87,24 +94,47 @@ public class SchemaLoader {
         this.resourceLoaders = resourceLoaders;
         this.allow = allow;
         this.block = block;
+        this.redirectPolicyLoader = allow == null && block == null ? null : new IriResourceLoader(this::isAllowed);
     }
 
     public SchemaLoader(SchemaLoader copy) {
-        this(new ArrayList<>(copy.schemaIdResolvers), new ArrayList<>(copy.resourceLoaders));
+        this(new ArrayList<>(copy.schemaIdResolvers), new ArrayList<>(copy.resourceLoaders), copy.allow, copy.block);
+    }
+
+    /**
+     * Gets the loader to use for a configured loader, so that the allow and block predicates also apply to each
+     * redirect target. An {@link IriResourceLoader} is replaced by one whose redirect filter requires both its own
+     * filter, if any, and {@link #isAllowed(AbsoluteIri)} to accept the target. A subclass may load differently, so
+     * it is used as it is and must be given the filter itself.
+     *
+     * @param loader the configured loader
+     * @return the loader to use
+     */
+    private ResourceLoader applyRedirectPolicy(ResourceLoader loader) {
+        if (this.redirectPolicyLoader == null || loader.getClass() != IriResourceLoader.class) {
+            return loader;
+        }
+        Predicate<AbsoluteIri> filter = ((IriResourceLoader) loader).getRedirectFilter();
+        return filter == null ? this.redirectPolicyLoader
+                : new IriResourceLoader(filter.and(this::isAllowed));
+    }
+
+    /**
+     * Determines if a schema may be loaded from the iri: the allow predicate, if any, accepts it and the block
+     * predicate, if any, does not. Also applied to each redirect target that an {@link IriResourceLoader} follows.
+     *
+     * @param absoluteIri the iri
+     * @return true if the schema may be loaded
+     */
+    protected boolean isAllowed(AbsoluteIri absoluteIri) {
+        return (this.allow == null || this.allow.test(absoluteIri))
+                && (this.block == null || !this.block.test(absoluteIri));
     }
 
     public InputStreamSource getSchemaResource(AbsoluteIri absoluteIri) {
-        if (this.allow != null) {
-            if (!this.allow.test(absoluteIri)) {
-                throw new InvalidSchemaException(Error.builder()
-                        .message("Schema from ''{0}'' is not allowed to be loaded.").arguments(absoluteIri).build());
-            }
-        }
-        if (this.block != null) {
-            if (this.block.test(absoluteIri)) {
-                throw new InvalidSchemaException(Error.builder()
-                        .message("Schema from ''{0}'' is not allowed to be loaded.").arguments(absoluteIri).build());
-            }
+        if (!isAllowed(absoluteIri)) {
+            throw new InvalidSchemaException(Error.builder()
+                    .message("Schema from ''{0}'' is not allowed to be loaded.").arguments(absoluteIri).build());
         }
         AbsoluteIri mappedResult = absoluteIri;
         for (SchemaIdResolver mapper : schemaIdResolvers) {
@@ -121,8 +151,8 @@ public class SchemaLoader {
         if (result != null) {
             return result;
         }
-        for (ResourceLoader loader : resourceLoaders) {
-            result = loader.getResource(mappedResult);
+        for (ResourceLoader loader : this.resourceLoaders) {
+            result = applyRedirectPolicy(loader).getResource(mappedResult);
             if (result != null) {
                 return result;
             }

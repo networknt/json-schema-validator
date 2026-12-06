@@ -46,6 +46,10 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 - `json-pointer` and `relative-json-pointer` no longer throw `StackOverflowError` with format assertions on when a reference token is long; 3.0.9 threw it at about 5,000 characters. Reference tokens are matched possessively, so a token of 100,000 characters is accepted too.
 - Prevent descendant discriminator state from leaking between `oneOf` and `anyOf` branches in OpenAPI 3.0 and 3.1. [#1378](https://github.com/networknt/json-schema-validator/issues/1378)
 
+### Security
+
+- The `SchemaLoader` allow and block predicates apply to each redirect target too. `IriResourceLoader` follows up to 5 redirects itself, and checked only that the target is http or https, so a schema from an allowed host that answers with a redirect could load a schema from a host the predicates refuse, and send it a GET request. `IriResourceLoader` has a new constructor that takes a `Predicate<AbsoluteIri>` redirect filter, which is tested with each redirect target, without its fragment, before it is requested. A `SchemaLoader` with allow or block predicates loads through each `IriResourceLoader`, such as `IriResourceLoader.getInstance()`, with a filter that requires its predicates, and the loader's own filter if it has one, to accept the target, and throws `InvalidSchemaException` with the redirect target as the argument when they refuse it. A subclass of `IriResourceLoader` is used as it is, so it must be given the filter itself. `new SchemaLoader(SchemaLoader)` also keeps the allow and block predicates of the copy; before, it dropped them. The `SecurityException` for a redirect now says whether the `Location` header is missing, the target is not http or https, or there were more than 5 redirects. [GHSA-2pcj-q5wx-6vjg](https://github.com/networknt/json-schema-validator/security/advisories/GHSA-2pcj-q5wx-6vjg)
+
 ## 3.0.9- 2026-11-03
 
 ### Breaking changes
