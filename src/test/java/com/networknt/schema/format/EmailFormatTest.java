@@ -105,7 +105,8 @@ class EmailFormatTest {
 
     /** The tag must still be followed by a valid IPv6 address. */
     @ParameterizedTest
-    @ValueSource(strings = { "a@[ipv6:]", "a@[ipv6:::g]", "a@[ipv4:::1]" })
+    @ValueSource(strings = { "a@[ipv6:]", "a@[ipv6:::g]", "a@[ipv4:::1]", "a@[IPv6:IPv6:::1]",
+            "a@[IPv6:2001:db8::IPv6:1]", "a@[\u0130Pv6:::1]", "a@[\u0131Pv6:::1]" })
     void ipv6AddressLiteralWithInvalidAddressShouldFail(String email) {
         List<Error> messages = validateEmail(email);
         assertFalse(messages.isEmpty(), "an IPv6 address literal with an invalid address should be invalid");
