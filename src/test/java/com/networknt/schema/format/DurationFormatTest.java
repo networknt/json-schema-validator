@@ -56,7 +56,8 @@ class DurationFormatTest {
 
     @ParameterizedTest
     @ValueSource(strings = { "P", "PT", "P1Y2D", "P1Y2DT1H", "PT1H2S", "P1DT1H2S", "P1D2M", "PT1S2M", "P1Y2W",
-            "PT1D", "P1H", "P1YT" })
+            "PT1D", "P1H", "P1YT",
+            "p", "pt", "p1dt", "P1Yt" })
     void strictRejects(String value) {
         assertEquals(false, valid(value, true), value);
     }
