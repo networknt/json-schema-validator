@@ -91,4 +91,12 @@ class IdnEmailFormatTest {
         List<Error> messages = validateIdnEmail(whitespace + "name@email.com");
         assertFalse(messages.isEmpty(), "idn-email with a leading non-ASCII whitespace character should be invalid");
     }
+
+    /** The {@code IPv6:} tag of an address literal is case-insensitive, as in {@code email}. */
+    @ParameterizedTest
+    @ValueSource(strings = { "a@[IPv6:::1]", "a@[ipv6:::1]", "a@[IPV6:::1]" })
+    void ipv6AddressLiteralTagIsCaseInsensitive(String email) {
+        List<Error> messages = validateIdnEmail(email);
+        assertTrue(messages.isEmpty(), "an IPv6 address literal should be valid whatever the case of its tag");
+    }
 }

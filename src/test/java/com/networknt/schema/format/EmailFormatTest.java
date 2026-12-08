@@ -90,4 +90,24 @@ class EmailFormatTest {
         List<Error> messages = validateEmail(whitespace + "name@email.com");
         assertFalse(messages.isEmpty(), "email with a leading non-ASCII whitespace character should be invalid");
     }
+
+    /**
+     * The {@code IPv6:} tag of an RFC 5321 address literal is case-insensitive
+     * (RFC 5234 quoted strings), so {@code a@[ipv6:::1]} is as valid as
+     * {@code a@[IPv6:::1]}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = { "a@[IPv6:::1]", "a@[ipv6:::1]", "a@[IPV6:::1]", "joe.bloggs@[iPv6:2001:db8::1]" })
+    void ipv6AddressLiteralTagIsCaseInsensitive(String email) {
+        List<Error> messages = validateEmail(email);
+        assertTrue(messages.isEmpty(), "an IPv6 address literal should be valid whatever the case of its tag");
+    }
+
+    /** The tag must still be followed by a valid IPv6 address. */
+    @ParameterizedTest
+    @ValueSource(strings = { "a@[ipv6:]", "a@[ipv6:::g]", "a@[ipv4:::1]" })
+    void ipv6AddressLiteralWithInvalidAddressShouldFail(String email) {
+        List<Error> messages = validateEmail(email);
+        assertFalse(messages.isEmpty(), "an IPv6 address literal with an invalid address should be invalid");
+    }
 }

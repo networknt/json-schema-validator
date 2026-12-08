@@ -14,6 +14,7 @@ import com.networknt.org.apache.commons.validator.routines.EmailValidator;
  */
 class IPv6AwareEmailValidator extends EmailValidator {
     private static final long serialVersionUID = 1L;
+    private static final String IPV6_TAG = "[IPv6:";
 
     /**
      * Creates a new IPv6AwareEmailValidator.
@@ -27,7 +28,11 @@ class IPv6AwareEmailValidator extends EmailValidator {
 
     @Override
     protected boolean isValidDomain(String domain) {
-        return super.isValidDomain(domain.startsWith("[IPv6:") ? domain.replace("IPv6:", "") : domain);
+        // The "IPv6:" tag is case-insensitive (RFC 5321 Section 4.1.3, RFC 5234 Section 2.3)
+        if (domain.regionMatches(true, 0, IPV6_TAG, 0, IPV6_TAG.length())) {
+            return super.isValidDomain("[" + domain.substring(IPV6_TAG.length()));
+        }
+        return super.isValidDomain(domain);
     }
 
 }
