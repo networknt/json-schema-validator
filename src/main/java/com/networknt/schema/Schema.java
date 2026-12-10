@@ -1602,7 +1602,9 @@ public class Schema implements Validator {
         try {
             List<Error> keywordErrors = executionContext.getErrors();
             int currentErrors = keywordErrors.size();
-            for (KeywordValidator validator : validators) {
+            // Indexed loop, as in validate: avoids two iterator allocations per walked schema.
+            for (int i = 0, size = validators.size(); i < size; i++) {
+                KeywordValidator validator = validators.get(i);
                 if (executionContext.isEvaluationLimited()) {
                     executionContext.admitKeyword(validator.getSchemaLocation(), instanceLocation, validator.getKeyword());
                 }
