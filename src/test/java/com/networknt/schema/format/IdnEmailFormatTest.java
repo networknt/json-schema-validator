@@ -91,4 +91,29 @@ class IdnEmailFormatTest {
         List<Error> messages = validateIdnEmail(whitespace + "name@email.com");
         assertFalse(messages.isEmpty(), "idn-email with a leading non-ASCII whitespace character should be invalid");
     }
+
+    /** The {@code IPv6:} tag of an address literal is case-insensitive, as in {@code email}. */
+    @ParameterizedTest
+    @ValueSource(strings = { "a@[IPv6:::1]", "a@[ipv6:::1]", "a@[IPV6:::1]" })
+    void ipv6AddressLiteralTagIsCaseInsensitive(String email) {
+        List<Error> messages = validateIdnEmail(email);
+        assertTrue(messages.isEmpty(), "an IPv6 address literal should be valid whatever the case of its tag");
+    }
+
+    /** The tag must still be followed by a valid IPv6 address, not an IPv4 address, as in {@code email}. */
+    @ParameterizedTest
+    @ValueSource(strings = { "a@[ipv6:]", "a@[ipv6:::g]", "a@[IPv6:IPv6:::1]",
+            "a@[IPv6:2001:db8::IPv6:1]", "a@[ipv6:1.2.3.4]", "a@[IPV6:127.0.0.1]", "a@[IPv6:1.2.3.4]" })
+    void ipv6AddressLiteralWithInvalidAddressShouldFail(String email) {
+        List<Error> messages = validateIdnEmail(email);
+        assertFalse(messages.isEmpty(), "an IPv6 address literal with an invalid address should be invalid");
+    }
+
+    /** Only an ASCII spelling of the {@code IPv6:} tag marks an IPv6 address literal, as in {@code email}. */
+    @ParameterizedTest
+    @ValueSource(strings = { "a@[ipv4:::1]", "a@[\u0130Pv6:::1]", "a@[\u0131Pv6:::1]" })
+    void addressLiteralWithInvalidIpv6TagShouldFail(String email) {
+        List<Error> messages = validateIdnEmail(email);
+        assertFalse(messages.isEmpty(), "an address literal whose tag is not an ASCII IPv6: tag should be invalid");
+    }
 }

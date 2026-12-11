@@ -90,4 +90,33 @@ class EmailFormatTest {
         List<Error> messages = validateEmail(whitespace + "name@email.com");
         assertFalse(messages.isEmpty(), "email with a leading non-ASCII whitespace character should be invalid");
     }
+
+    /**
+     * The {@code IPv6:} tag of an RFC 5321 address literal is case-insensitive
+     * (RFC 5234 quoted strings), so {@code a@[ipv6:::1]} is as valid as
+     * {@code a@[IPv6:::1]}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = { "a@[IPv6:::1]", "a@[ipv6:::1]", "a@[IPV6:::1]", "joe.bloggs@[iPv6:2001:db8::1]" })
+    void ipv6AddressLiteralTagIsCaseInsensitive(String email) {
+        List<Error> messages = validateEmail(email);
+        assertTrue(messages.isEmpty(), "an IPv6 address literal should be valid whatever the case of its tag");
+    }
+
+    /** The tag must still be followed by a valid IPv6 address, not an IPv4 address. */
+    @ParameterizedTest
+    @ValueSource(strings = { "a@[ipv6:]", "a@[ipv6:::g]", "a@[IPv6:IPv6:::1]",
+            "a@[IPv6:2001:db8::IPv6:1]", "a@[ipv6:1.2.3.4]", "a@[IPV6:127.0.0.1]", "a@[IPv6:1.2.3.4]" })
+    void ipv6AddressLiteralWithInvalidAddressShouldFail(String email) {
+        List<Error> messages = validateEmail(email);
+        assertFalse(messages.isEmpty(), "an IPv6 address literal with an invalid address should be invalid");
+    }
+
+    /** Only an ASCII spelling of the {@code IPv6:} tag marks an IPv6 address literal. */
+    @ParameterizedTest
+    @ValueSource(strings = { "a@[ipv4:::1]", "a@[\u0130Pv6:::1]", "a@[\u0131Pv6:::1]" })
+    void addressLiteralWithInvalidIpv6TagShouldFail(String email) {
+        List<Error> messages = validateEmail(email);
+        assertFalse(messages.isEmpty(), "an address literal whose tag is not an ASCII IPv6: tag should be invalid");
+    }
 }
