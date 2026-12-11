@@ -4,6 +4,7 @@ import java.util.regex.Pattern;
 
 import com.networknt.org.apache.commons.validator.routines.DomainValidator;
 import com.networknt.org.apache.commons.validator.routines.EmailValidator;
+import com.networknt.org.apache.commons.validator.routines.InetAddressValidator;
 
 /**
  * This is an extension of the Apache Commons Validator that correctly
@@ -34,7 +35,13 @@ class IPv6AwareEmailValidator extends EmailValidator {
     protected boolean isValidDomain(String domain) {
         // The "IPv6:" tag is case-insensitive (RFC 5321 Section 4.1.3, RFC 5234 Section 2.3)
         if (IPV6_TAG.matcher(domain).lookingAt()) {
-            return super.isValidDomain("[" + domain.substring("[IPv6:".length()));
+            // RFC 5321 requires an IPv6-addr after the tag. The inherited check accepts IPv4 too,
+            // so "a@[ipv6:1.2.3.4]" would pass; check the address between the tag and "]" as IPv6 only.
+            if (!domain.endsWith("]")) {
+                return false;
+            }
+            return InetAddressValidator.getInstance()
+                    .isValidInet6Address(domain.substring("[IPv6:".length(), domain.length() - 1));
         }
         return super.isValidDomain(domain);
     }
