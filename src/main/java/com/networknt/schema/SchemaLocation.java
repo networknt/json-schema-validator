@@ -428,11 +428,7 @@ public class SchemaLocation {
                 pathType.append(currentPath, ((Number) element).intValue());
             } else {
                 String token = element == null ? "" : element.toString();
-                if (token.isEmpty() && pathType == PathType.JSON_PATH) {
-                    currentPath.append("['']");
-                } else {
-                    pathType.append(currentPath, token);
-                }
+                pathType.append(currentPath, token);
             }
         }
         return currentPath.toString();
