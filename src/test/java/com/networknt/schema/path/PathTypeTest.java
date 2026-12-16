@@ -46,4 +46,20 @@ class PathTypeTest {
         assertEquals("/a.b/c-d", PathType.fromJsonPath("$['a.b']['c-d']"));
     }
 
+    @Test
+    void acceptNestedProperty() {
+        assertEquals("/a/b", PathType.fromJsonPath("$.a.b"));
+    }
+
+    @Test
+    void acceptPropertyFollowedBySelector() {
+        assertEquals("/a/0/b", PathType.fromJsonPath("$.a[0].b"));
+        assertEquals("/a/b.c", PathType.fromJsonPath("$.a['b.c']"));
+    }
+
+    @Test
+    void convertJsonPathToJsonPointer() {
+        assertEquals("/items/0/name", PathType.JSON_PATH.convertToJsonPointer("$.items[0].name"));
+    }
+
 }
