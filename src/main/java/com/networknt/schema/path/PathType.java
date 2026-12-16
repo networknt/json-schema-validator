@@ -195,7 +195,7 @@ public enum PathType {
             switch (c) {
                 case '.':
                 case '[':
-                    break;
+                    return i;
                 default:
                     sb.append(c);
                     break;
