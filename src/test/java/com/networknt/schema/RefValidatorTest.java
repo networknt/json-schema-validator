@@ -105,6 +105,25 @@ class RefValidatorTest {
     }
 
     @Test
+    void resolveNetworkPath() {
+        String mainSchema = "{\r\n"
+                + "  \"$id\": \"https://www.example.com/schema/test.json\",\r\n"
+                + "  \"$ref\": \"//www.example.org/integer.json\"\r\n"
+                + "}";
+
+        String otherSchema = "{\r\n"
+                + "  \"type\": \"integer\"\r\n"
+                + "}";
+
+        SchemaRegistry factory = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
+                builder -> builder.resourceLoaders(resourceLoaders -> resourceLoaders.resources(
+                        Collections.singletonMap("https://www.example.org/integer.json", otherSchema))));
+        Schema jsonSchema = factory.getSchema(mainSchema);
+        List<Error> messages = jsonSchema.validate("\"string\"", InputFormat.JSON);
+        assertEquals(1, messages.size());
+    }
+
+    @Test
     void classPathSlash() {
         SchemaRegistry factory = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2019_09);
         Schema schema = factory.getSchema(SchemaLocation.of("classpath:/schema/main/main.json"));

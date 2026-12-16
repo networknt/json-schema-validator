@@ -116,7 +116,11 @@ public class AbsoluteIri {
             if (parent == null) {
                 return iri;
             }
-            if (iri.startsWith("/")) {
+            if (iri.startsWith("//")) {
+                // IRI is a network-path reference, relative to this scheme
+                String scheme = getScheme(parent);
+                return scheme.isEmpty() ? iri : scheme + ":" + iri;
+            } else if (iri.startsWith("/")) {
                 // IRI is relative to this root
                 return getSchemeAuthority(parent) + iri;
             } else {
