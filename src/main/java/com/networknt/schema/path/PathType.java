@@ -1,5 +1,6 @@
 package com.networknt.schema.path;
 
+import java.util.HexFormat;
 import java.util.function.BiConsumer;
 import java.util.function.IntPredicate;
 
@@ -37,11 +38,25 @@ public enum PathType {
             return;
         }
 
-        // Replace single quote (used to wrap property names when not shorthand form).
-        if (token.indexOf('\'') != -1) token = token.replace("'", "\\'");
-        // Replace other special characters.
-        token = replaceCommonSpecialCharactersIfPresent(token);
-        currentPath.append("['").append(token).append("']");
+        currentPath.append("['");
+        for (int i = 0; i < token.length(); i++) {
+            char c = token.charAt(i);
+            switch (c) {
+                case '\\': case '\'': currentPath.append('\\').append(c); break;
+                case '\b': currentPath.append("\\b"); break;
+                case '\f': currentPath.append("\\f"); break;
+                case '\n': currentPath.append("\\n"); break;
+                case '\r': currentPath.append("\\r"); break;
+                case '\t': currentPath.append("\\t"); break;
+                default:
+                    if (c < ' ') {
+                        currentPath.append("\\u").append(HexFormat.of().toHexDigits(c));
+                    } else {
+                        currentPath.append(c);
+                    }
+            }
+        }
+        currentPath.append("']");
     }, (currentPath, index) -> {
         currentPath.append("[").append(index).append("]");
     }),
@@ -188,19 +203,15 @@ public enum PathType {
      * @return the index following the selector name
      */
     static int parseShorthand(StringBuilder sb, String s, int pos) {
-        int len = s.length();
         int i = pos;
-        for (; i < len; ++i) {
-            char c = s.charAt(i);
-            switch (c) {
-                case '.':
-                case '[':
-                    return i;
-                default:
-                    sb.append(c);
-                    break;
-            }
+        while (i < s.length() && s.charAt(i) != '.' && s.charAt(i) != '[') {
+            i++;
         }
+        String name = s.substring(pos, i);
+        if (!JSONPath.isShorthand(name)) {
+            throw new IllegalArgumentException("Invalid JSONPath shorthand selector");
+        }
+        sb.append(name);
         return i;
     }
 
@@ -212,37 +223,84 @@ public enum PathType {
      * @return the index following the closing bracket
      */
     static int parseSelector(StringBuilder sb, String s, int pos) {
-        int close = s.indexOf(']', pos);
-        if (-1 == close) {
-            throw new IllegalArgumentException("JSONPath contains an unterminated selector");
-        }
-
-        if ('\'' == s.charAt(pos)) {
-            parseQuote(sb, s, pos + 1);
+        int i = pos;
+        if (i < s.length() && (s.charAt(i) == '\'' || s.charAt(i) == '"')) {
+            i = parseQuote(sb, s, i + 1);
         } else {
-            sb.append(s, pos, close);
+            while (i < s.length() && JSONPath.DIGIT.test(s.charAt(i))) {
+                i++;
+            }
+            if (i == pos || (i > pos + 1 && s.charAt(pos) == '0')) {
+                throw new IllegalArgumentException("Expected a non-negative JSONPath array index");
+            }
+            sb.append(s, pos, i);
         }
-
-        return close + 1;
+        if (i == s.length() || s.charAt(i) != ']') {
+            throw new IllegalArgumentException("Expected ']' after JSONPath selector");
+        }
+        return i + 1;
     }
 
     /**
-     * Parses a single-quoted string.
-     * @param sb receives the result
-     * @param s the source string
-     * @param pos the index into s immediately following the open quote
+     * Decode a quoted name and append its RFC 6901 reference token.
      * @return the index following the closing quote
      */
     static int parseQuote(StringBuilder sb, String s, int pos) {
-        int close = pos;
-        do {
-            close = s.indexOf('\'', close);
-            if (-1 == close) {
-                throw new IllegalArgumentException("JSONPath contains an unterminated quoted string");
+        char quote = s.charAt(pos - 1);
+        int i = pos;
+        while (i < s.length()) {
+            char c = s.charAt(i++);
+            if (c == quote) {
+                return i;
             }
-        } while ('\\' == s.charAt(close - 1)) ;
-        sb.append(s, pos, close);
-        return close + 1;
+            if (c < ' ') {
+                throw new IllegalArgumentException("Unescaped control character in JSONPath name");
+            }
+            if (c == '\\') {
+                if (i == s.length()) {
+                    break;
+                }
+                c = s.charAt(i++);
+                if (c == 'u') {
+                    c = unicodeEscape(s, i);
+                    i += 4;
+                    if (Character.isHighSurrogate(c) && s.startsWith("\\u", i)) {
+                        char low = unicodeEscape(s, i + 2);
+                        if (Character.isLowSurrogate(low)) {
+                            sb.append(c).append(low);
+                            i += 6;
+                            continue;
+                        }
+                    }
+                    if (Character.isSurrogate(c)) {
+                        throw new IllegalArgumentException("Unpaired surrogate in JSONPath escape");
+                    }
+                } else if (c != quote) {
+                    switch (c) {
+                        case '\\': case '/': break;
+                        case 'b': c = '\b'; break;
+                        case 'f': c = '\f'; break;
+                        case 'n': c = '\n'; break;
+                        case 'r': c = '\r'; break;
+                        case 't': c = '\t'; break;
+                        default: throw new IllegalArgumentException("Invalid JSONPath escape");
+                    }
+                }
+            }
+            switch (c) {
+                case '~': sb.append("~0"); break;
+                case '/': sb.append("~1"); break;
+                default: sb.append(c); break;
+            }
+        }
+        throw new IllegalArgumentException("JSONPath contains an unterminated quoted string");
+    }
+
+    private static char unicodeEscape(String s, int pos) {
+        if (s.length() - pos < 4) {
+            throw new IllegalArgumentException("Incomplete JSONPath Unicode escape");
+        }
+        return (char) HexFormat.fromHexDigits(s, pos, pos + 4);
     }
 
     static class JSONPath {
