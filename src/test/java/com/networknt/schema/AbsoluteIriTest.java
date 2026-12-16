@@ -160,6 +160,12 @@ class AbsoluteIriTest {
     }
 
     @Test
+    void networkPath() {
+        AbsoluteIri iri = new AbsoluteIri("https://www.example.org/foo/bar.json");
+        assertEquals("https://www.example.com/test.json", iri.resolve("//www.example.com/test.json").toString());
+    }
+
+    @Test
     void schemeClasspath() {
         assertEquals("classpath", AbsoluteIri.of("classpath:resource/test.json").getScheme());
     }
