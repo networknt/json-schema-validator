@@ -1,6 +1,5 @@
 package com.networknt.schema.path;
 
-import java.util.HexFormat;
 import java.util.function.BiConsumer;
 import java.util.function.IntPredicate;
 
@@ -22,9 +21,6 @@ public enum PathType {
      * Paths as JSONPath expressions.
      */
     JSON_PATH("$", (currentPath, token) -> {
-        if (token.isEmpty()) {
-            throw new IllegalArgumentException("A JSONPath selector cannot be empty");
-        }
         /*
          * Accepted characters for shorthand paths:
          * - 'a' through 'z'
@@ -33,7 +29,7 @@ public enum PathType {
          * - Underscore ('_')
          * - any non-ASCII Unicode character
          */
-        if (JSONPath.isShorthand(token)) {
+        if (!token.isEmpty() && JSONPath.isShorthand(token)) {
             currentPath.append(".").append(token);
             return;
         }
@@ -49,8 +45,11 @@ public enum PathType {
                 case '\r': currentPath.append("\\r"); break;
                 case '\t': currentPath.append("\\t"); break;
                 default:
-                    if (c < ' ') {
-                        currentPath.append("\\u").append(HexFormat.of().toHexDigits(c));
+                    if (Character.isHighSurrogate(c) && i + 1 < token.length()
+                            && Character.isLowSurrogate(token.charAt(i + 1))) {
+                        currentPath.append(c).append(token.charAt(++i));
+                    } else if (c < ' ' || Character.isSurrogate(c)) {
+                        currentPath.append("\\u").append(String.format("%04x", (int) c));
                     } else {
                         currentPath.append(c);
                     }
@@ -188,7 +187,7 @@ public enum PathType {
             char c = tail.charAt(i);
             switch (c) {
                 case '.': sb.append('/'); i = parseShorthand(sb, tail, i + 1); break;
-                case '[': sb.append('/'); i = parseSelector(sb, tail, i + 1); break;
+                case '[': i = parseSelector(sb, tail, i + 1); break;
                 default: throw new IllegalArgumentException("JSONPath must reference a property or array index");
             }
         }
@@ -223,26 +222,41 @@ public enum PathType {
      * @return the index following the closing bracket
      */
     static int parseSelector(StringBuilder sb, String s, int pos) {
-        int i = pos;
+        int start = skipWhitespace(s, pos);
+        int i = start;
         if (i < s.length() && (s.charAt(i) == '\'' || s.charAt(i) == '"')) {
-            i = parseQuote(sb, s, i + 1);
+            StringBuilder name = new StringBuilder();
+            i = parseQuote(name, s, i + 1);
+            JSON_POINTER.append(sb, name.toString());
         } else {
             while (i < s.length() && JSONPath.DIGIT.test(s.charAt(i))) {
                 i++;
             }
-            if (i == pos || (i > pos + 1 && s.charAt(pos) == '0')) {
+            if (i == start || (i > start + 1 && s.charAt(start) == '0')) {
                 throw new IllegalArgumentException("Expected a non-negative JSONPath array index");
             }
-            sb.append(s, pos, i);
+            sb.append('/').append(s, start, i);
         }
+        i = skipWhitespace(s, i);
         if (i == s.length() || s.charAt(i) != ']') {
             throw new IllegalArgumentException("Expected ']' after JSONPath selector");
         }
         return i + 1;
     }
 
+    private static int skipWhitespace(String s, int i) {
+        while (i < s.length()) {
+            char c = s.charAt(i);
+            if (c != ' ' && c != '\t' && c != '\r' && c != '\n') {
+                break;
+            }
+            i++;
+        }
+        return i;
+    }
+
     /**
-     * Decode a quoted name and append its RFC 6901 reference token.
+     * Decode a quoted JSONPath name before applying the configured pointer escaping.
      * @return the index following the closing quote
      */
     static int parseQuote(StringBuilder sb, String s, int pos) {
@@ -252,6 +266,13 @@ public enum PathType {
             char c = s.charAt(i++);
             if (c == quote) {
                 return i;
+            }
+            if (Character.isSurrogate(c)) {
+                if (!Character.isHighSurrogate(c) || i == s.length() || !Character.isLowSurrogate(s.charAt(i))) {
+                    throw new IllegalArgumentException("Unpaired surrogate in JSONPath name");
+                }
+                sb.append(c).append(s.charAt(i++));
+                continue;
             }
             if (c < ' ') {
                 throw new IllegalArgumentException("Unescaped control character in JSONPath name");
@@ -287,11 +308,7 @@ public enum PathType {
                     }
                 }
             }
-            switch (c) {
-                case '~': sb.append("~0"); break;
-                case '/': sb.append("~1"); break;
-                default: sb.append(c); break;
-            }
+            sb.append(c);
         }
         throw new IllegalArgumentException("JSONPath contains an unterminated quoted string");
     }
@@ -300,13 +317,22 @@ public enum PathType {
         if (s.length() - pos < 4) {
             throw new IllegalArgumentException("Incomplete JSONPath Unicode escape");
         }
-        return (char) HexFormat.fromHexDigits(s, pos, pos + 4);
+        int value = 0;
+        for (int i = pos; i < pos + 4; i++) {
+            char c = s.charAt(i);
+            int digit = Character.digit(c, 16);
+            if (c > 0x7f || digit < 0) {
+                throw new IllegalArgumentException("Invalid JSONPath Unicode escape");
+            }
+            value = value * 16 + digit;
+        }
+        return (char) value;
     }
 
     static class JSONPath {
         public static final IntPredicate ALPHA = c -> (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
         public static final IntPredicate DIGIT = c -> c >= '0' && c <= '9';
-        public static final IntPredicate NON_ASCII = c -> (c >= 0x80 && c <= 0x10FFFF);
+        public static final IntPredicate NON_ASCII = c -> (c >= 0x80 && c <= 0xD7FF) || (c >= 0xE000 && c <= 0x10FFFF);
         public static final IntPredicate UNDERSCORE = c -> '_' == c;
 
         public static final IntPredicate NAME_FIRST = ALPHA.or(UNDERSCORE).or(NON_ASCII);
