@@ -57,6 +57,11 @@ public class RegularExpressionsTest {
     enum CharacterClassInput {
         LETTER("abc\\p{Letter}abc", "abc\\p{L}abc"),
         NO_BRACE("abc\\p{Letterabc", "abc\\p{Letterabc"),
+        NEGATED("abc\\P{Letter}abc", "abc\\P{L}abc"),
+        IN_CHARACTER_CLASS("[\\p{Letter}\\d]", "[\\p{L}\\d]"),
+        NEGATED_IN_NEGATED_CHARACTER_CLASS("[^\\P{Letter}]", "[^\\P{L}]"),
+        ESCAPED_BACKSLASH("\\\\p{Letter}", "\\\\p{Letter}"),
+        QUOTED_LITERAL_SECTION("\\Q\\p{Letter}\\E", "\\Q\\p{Letter}\\E"),
         ;
 
         String regex;
