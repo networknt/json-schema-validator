@@ -158,7 +158,7 @@ public class RegularExpressions {
      * <p>
      * Both {@code \p{...}} and the negated {@code \P{...}} are replaced, inside
      * and outside character classes.
-     *
+     * 
      * @param regex the regex
      * @return the replacement
      */
@@ -183,7 +183,7 @@ public class RegularExpressions {
                 continue;
             }
             if (regex.length() >= i + 3 && (regex.startsWith("\\p{", i) || regex.startsWith("\\P{", i))) {
-
+                
                 // Find the matching closing brace '}'
                 int end = findClosingBrace(regex, i + 3);
 
