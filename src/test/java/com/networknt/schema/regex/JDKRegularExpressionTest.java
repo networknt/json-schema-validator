@@ -104,7 +104,6 @@ class JDKRegularExpressionTest {
     enum CharacterClassInput {
         LETTER("\\p{Letter}", "hello", true),
         NUMBER("\\p{Number}", "1", true),
-        LOWERCASE_LETTER("\\p{Lowercase_Letter}", "A", false),
         NONSPACING_MARK("^\\p{Nonspacing_Mark}$", "\u0301", true),
         NONSPACING_MARK_REJECTS_LETTER("^\\p{Nonspacing_Mark}$", "a", false),
         SPACING_MARK("^\\p{Spacing_Mark}$", "\u0903", true),
@@ -132,6 +131,7 @@ class JDKRegularExpressionTest {
         ASSIGNED_REJECTS_UNASSIGNED("^\\p{Assigned}$", "\u0378", false),
         ANY("^\\p{Any}+$", "a\n\u0378", true),
         ANY_REJECTS_EMPTY("^\\p{Any}+$", "", false),
+        LOWERCASE_LETTER("\\p{Lowercase_Letter}", "A", false),
         ;
 
         String regex;
