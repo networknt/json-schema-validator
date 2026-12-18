@@ -56,6 +56,10 @@ public class RegularExpressionsTest {
 
     enum CharacterClassInput {
         LETTER("abc\\p{Letter}abc", "abc\\p{L}abc"),
+        GENERAL_CATEGORY_SHORT_NAME("abc\\p{gc=Letter}abc", "abc\\p{gc=L}abc"),
+        GENERAL_CATEGORY_LONG_NAME("abc\\p{General_Category=Letter}abc", "abc\\p{General_Category=L}abc"),
+        GENERAL_CATEGORY_SHORT_VALUE("abc\\p{gc=L}abc", "abc\\p{gc=L}abc"),
+        OTHER_PROPERTY_NAME("abc\\p{Script=Letter}abc", "abc\\p{Script=Letter}abc"),
         NO_BRACE("abc\\p{Letterabc", "abc\\p{Letterabc"),
         ;
 
