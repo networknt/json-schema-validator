@@ -109,8 +109,8 @@ public class RegularExpressions {
         LONGFORM_CHARACTER_PROPERTIES.put("Modifier_Letter", "Lm");
         LONGFORM_CHARACTER_PROPERTIES.put("Other_Letter", "Lo");
         LONGFORM_CHARACTER_PROPERTIES.put("Mark", "M");
-        LONGFORM_CHARACTER_PROPERTIES.put("Non_Spacing_Mark", "Mn");
-        LONGFORM_CHARACTER_PROPERTIES.put("Spacing_Combining_Mark", "Mc");
+        LONGFORM_CHARACTER_PROPERTIES.put("Nonspacing_Mark", "Mn");
+        LONGFORM_CHARACTER_PROPERTIES.put("Spacing_Mark", "Mc");
         LONGFORM_CHARACTER_PROPERTIES.put("Enclosing_Mark", "Me");
         LONGFORM_CHARACTER_PROPERTIES.put("Separator", "Z");
         LONGFORM_CHARACTER_PROPERTIES.put("Space_Separator", "Zs");
@@ -122,7 +122,7 @@ public class RegularExpressions {
         LONGFORM_CHARACTER_PROPERTIES.put("Modifier_Symbol", "Sk");
         LONGFORM_CHARACTER_PROPERTIES.put("Other_Symbol", "So");
         LONGFORM_CHARACTER_PROPERTIES.put("Number", "N");
-        LONGFORM_CHARACTER_PROPERTIES.put("Decimal_Digit_Number", "Nd");
+        LONGFORM_CHARACTER_PROPERTIES.put("Decimal_Number", "Nd");
         LONGFORM_CHARACTER_PROPERTIES.put("Letter_Number", "Nl");
         LONGFORM_CHARACTER_PROPERTIES.put("Other_Number", "No");
         LONGFORM_CHARACTER_PROPERTIES.put("Punctuation", "P");
@@ -140,6 +140,18 @@ public class RegularExpressions {
         LONGFORM_CHARACTER_PROPERTIES.put("Surrogate", "Cs");
         LONGFORM_CHARACTER_PROPERTIES.put("Unassigned", "Cn");
         LONGFORM_CHARACTER_PROPERTIES.put("digit", "Nd");
+        LONGFORM_CHARACTER_PROPERTIES.put("Combining_Mark", "M");
+        LONGFORM_CHARACTER_PROPERTIES.put("punct", "P");
+        LONGFORM_CHARACTER_PROPERTIES.put("cntrl", "Cc");
+        // Binary properties use the Is prefix in the JDK. Alpha must be replaced
+        // too, as in the JDK it is the POSIX class that only matches [a-zA-Z].
+        LONGFORM_CHARACTER_PROPERTIES.put("Alphabetic", "IsAlphabetic");
+        LONGFORM_CHARACTER_PROPERTIES.put("Alpha", "IsAlphabetic");
+        LONGFORM_CHARACTER_PROPERTIES.put("White_Space", "IsWhite_Space");
+        LONGFORM_CHARACTER_PROPERTIES.put("WSpace", "IsWhite_Space");
+        LONGFORM_CHARACTER_PROPERTIES.put("space", "IsWhite_Space");
+        LONGFORM_CHARACTER_PROPERTIES.put("Assigned", "IsAssigned");
+        LONGFORM_CHARACTER_PROPERTIES.put("Any", "all");
     }
 
     /**
@@ -189,7 +201,7 @@ public class RegularExpressions {
                     // Found valid \p{...} outside character class and literal block
                     result.append("\\p{");
                     String characterClass = regex.substring(i + 3, end);
-                    String replacement = replacements.get(characterClass);
+                    String replacement = replaceCharacterProperty(characterClass, replacements);
                     if (replacement == null) {
                         result.append(characterClass);
                     } else {
@@ -227,6 +239,33 @@ public class RegularExpressions {
             result.append(ch);
         }
         return result.toString();
+    }
+
+    /**
+     * Looks up the replacement of a character property. For the
+     * {@code General_Category=Value} and {@code gc=Value} forms only the value is
+     * replaced.
+     *
+     * @param property     the character property without the braces
+     * @param replacements the replacements
+     * @return the replacement or null if there is none
+     */
+    private static String replaceCharacterProperty(String property, Map<String, String> replacements) {
+        String replacement = replacements.get(property);
+        if (replacement != null) {
+            return replacement;
+        }
+        int equals = property.indexOf('=');
+        if (equals != -1) {
+            String name = property.substring(0, equals);
+            if ("gc".equals(name) || "General_Category".equals(name)) {
+                String value = replacements.get(property.substring(equals + 1));
+                if (value != null) {
+                    return name + "=" + value;
+                }
+            }
+        }
+        return null;
     }
 
     private static int findClosingBrace(String regex, int start) {
