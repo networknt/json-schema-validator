@@ -37,6 +37,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Added
 
+- Backport opt-in `ExecutionConfig.maxEvaluationSteps` and `maxEvaluationDepth` for validation and schema walking. Both default to unlimited. Exhaustion throws `ValidationLimitExceededException`. See [Validation execution limits](doc/validation-execution-limits.md) for accounting and compatibility. (#1276, #1289)
 - Pin public JSON/YAML mapper tree-deserializer delegation with regression tests and document the required checks for Jackson upgrades. [#1363](https://github.com/networknt/json-schema-validator/issues/1363)
 
 ### Changed
