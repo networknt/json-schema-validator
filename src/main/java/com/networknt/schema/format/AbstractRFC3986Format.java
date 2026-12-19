@@ -27,20 +27,17 @@ public abstract class AbstractRFC3986Format implements Format {
 
     @Override
     public final boolean matches(ExecutionContext executionContext, String value) {
-        String parsed = isInternationalized() ? encodeSpaceChars(value) : value;
+        URI uri;
         try {
-            URI uri = new URI(parsed);
-            String authority = uri.getRawAuthority();
-            if (authority != null && !isValidAuthority(authority)) {
-                return false;
-            }
-            return check(uri);
+            uri = parse(value);
         } catch (URISyntaxException e) {
-            // Since JDK 25 the input of the exception can be trimmed, or empty, depending on the
-            // jdk.includeInExceptions security property, so pass on the value as it is
-            int index = parsed == value ? e.getIndex() : originalIndex(value, e.getIndex());
-            return handleException(new URISyntaxException(value, e.getReason(), index));
+            return handleException(e);
         }
+        String authority = uri.getRawAuthority();
+        if (authority != null && !isValidAuthority(authority)) {
+            return false;
+        }
+        return check(uri);
     }
 
     /**
@@ -55,9 +52,26 @@ public abstract class AbstractRFC3986Format implements Format {
      * Parses the value. {@link URI} rejects any character for which {@link Character#isSpaceChar(int)} is true, but
      * the non-ASCII ones, such as U+00A0, U+2028 and U+3000, are RFC 3987 {@code ucschar}, so an IRI format
      * percent-encodes them first. None of them is a bidirectional formatting character.
+     *
+     * @throws URISyntaxException whose input is the value, and whose index points into the value
      */
     private URI parse(String value) throws URISyntaxException {
-        return new URI(isInternationalized() ? encodeSpaceChars(value) : value);
+        String encoded = isInternationalized() ? encodeSpaceChars(value) : value;
+        try {
+            return new URI(encoded);
+        } catch (URISyntaxException e) {
+            // Since JDK 25 the input of the exception can be trimmed, or empty, depending on the
+            // jdk.includeInExceptions security property, so pass on the value as it is
+            int index = encoded == value ? e.getIndex() : originalIndex(value, e.getIndex());
+            throw new URISyntaxException(value, e.getReason(), index);
+        }
+    }
+
+    /**
+     * Determines if {@link #encodeSpaceChars(String)} percent-encodes the code point.
+     */
+    private static boolean isEncoded(int cp) {
+        return cp >= 0x80 && Character.isSpaceChar(cp);
     }
 
     /**
@@ -72,7 +86,7 @@ public abstract class AbstractRFC3986Format implements Format {
         while (i < value.length()) {
             int cp = value.codePointAt(i);
             int next = i + Character.charCount(cp);
-            encoded += cp >= 0x80 && Character.isSpaceChar(cp)
+            encoded += isEncoded(cp)
                     ? 3 * value.substring(i, next).getBytes(StandardCharsets.UTF_8).length
                     : next - i;
             if (encodedIndex < encoded) {
@@ -89,7 +103,7 @@ public abstract class AbstractRFC3986Format implements Format {
         while (i < value.length()) {
             int cp = value.codePointAt(i);
             int next = i + Character.charCount(cp);
-            if (cp >= 0x80 && Character.isSpaceChar(cp)) {
+            if (isEncoded(cp)) {
                 if (result == null) {
                     result = new StringBuilder(value.length() + 16).append(value, 0, i);
                 }
