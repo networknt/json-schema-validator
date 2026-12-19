@@ -56,7 +56,13 @@ public class PatternFormat implements Format {
 
     @Override
     public boolean matches(ExecutionContext executionContext, String value) {
-        return this.pattern.matcher(value).matches();
+        try {
+            return this.pattern.matcher(value).matches();
+        } catch (StackOverflowError e) {
+            // Same guard as PatternValidator: a long value against a repeated-group
+            // pattern must fail the format check, not escape as an Error.
+            return false;
+        }
     }
 
     @Override
