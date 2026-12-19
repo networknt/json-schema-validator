@@ -35,4 +35,25 @@ class PatternValidatorTest {
         assertFalse(result);
     }
 
+    @Test
+    void stackOverflowFromPatternIsReportedAsPatternError() {
+        // java.util.regex recurses once per iteration of a repeated group, so this
+        // value overflows the stack instead of matching. validate() must return a
+        // pattern error rather than letting StackOverflowError escape.
+        String schemaData = "{\"type\":\"string\",\"pattern\":\"^(a|b)*$\"}";
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema(schemaData);
+        String inputData = "\"" + "ab".repeat(2500) + "\"";
+        var errors = schema.validate(inputData, InputFormat.JSON);
+        assertEquals(1, errors.size());
+        assertEquals("pattern", errors.get(0).getKeyword());
+    }
+
+    @Test
+    void shortValueStillMatchesRepeatedGroupPattern() {
+        String schemaData = "{\"type\":\"string\",\"pattern\":\"^(a|b)*$\"}";
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema(schemaData);
+        assertTrue(schema.validate("\"abab\"", InputFormat.JSON).isEmpty());
+        assertEquals(1, schema.validate("\"abc\"", InputFormat.JSON).size());
+    }
+
 }
