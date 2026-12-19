@@ -31,7 +31,8 @@ class StringsTest {
     };
     private static final String[] invalidNumericValues = {
             "01.1", "1.", ".1", "0.1.1", "E1", "E+1", "E-1", ".E1", ".E+1", ".E-1", ".1E1", ".1E+1", ".1E-1", "1E-",
-            "1E+", "1E", "+", "-", "1a", "0.1a", "0E1a", "0E-1a", "1.0a", "1.0aE1"
+            "1E+", "1E", "+", "-", "1a", "0.1a", "0E1a", "0E-1a", "1.0a", "1.0aE1",
+            "1.e1", "1.E1", "0.e1", "-1.E+1", "1.e-1"
             //, "+0", "+1" // for backward compatibility, in violation of JSON spec
     };
 
