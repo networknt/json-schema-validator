@@ -41,6 +41,8 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Changed
 
+- Upgrade Jackson from 2.22.1 to 2.23.1 for the December 2026 security fixes.
+
 - Preserve the public legacy `UnicodeDatabase.isGreek`, `isHebrew` and `isKatakana` helpers on 2.x for compatibility, marked deprecated in favor of `Character.UnicodeScript`; hostname validation now uses Unicode scripts.
 - Updated the vendored `hostname.json` and `idn-hostname.json` suite files to the current JSON-Schema-Test-Suite, including `draft-next`. Cases that need UTS 46 mapping are disabled with a reason.
 - Avoid duplicate numeric text-buffer reads when classifying JSON/YAML decimals; pin fast-path boundaries and randomized classification with regression tests. [#1368](https://github.com/networknt/json-schema-validator/issues/1368)
