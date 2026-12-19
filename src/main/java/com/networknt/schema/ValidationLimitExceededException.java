@@ -38,7 +38,9 @@ public class ValidationLimitExceededException extends RuntimeException {
         /** Schema-entry and keyword-dispatch capacity. */
         EVALUATION_STEPS,
         /** Simultaneously active schema-frame capacity. */
-        EVALUATION_DEPTH
+        EVALUATION_DEPTH,
+        /** Collected-error capacity of a single error list. */
+        ERRORS
     }
 
     private final LimitKind limitKind;

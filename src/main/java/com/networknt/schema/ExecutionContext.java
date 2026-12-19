@@ -58,7 +58,8 @@ public class ExecutionContext {
                 return;
             }
             if (getExecutionConfig().getMaxEvaluationSteps() == 0
-                    && getExecutionConfig().getMaxEvaluationDepth() == 0) {
+                    && getExecutionConfig().getMaxEvaluationDepth() == 0
+                    && getExecutionConfig().getMaxErrors() == 0) {
                 evaluationPath = rootPath;
                 return;
             }
@@ -396,6 +397,12 @@ public class ExecutionContext {
     }
 
     public void addError(Error error) {
+        checkEvaluationAborted();
+        int maxErrors = getExecutionConfig().getMaxErrors();
+        if (maxErrors != 0 && this.errors.size() >= maxErrors) {
+            abortErrorLimit(maxErrors, error.getSchemaLocation(), error.getInstanceLocation(),
+                    error.getEvaluationPath());
+        }
         this.errors.add(error);
         if (this.isFailFast()) {
             throw new FailFastAssertionException(error);
@@ -403,7 +410,24 @@ public class ExecutionContext {
     }
 
     public void setErrors(List<Error> errors) {
+        int maxErrors = getExecutionConfig().getMaxErrors();
+        if (maxErrors != 0 && errors.size() > maxErrors && evaluationAbort == null) {
+            // Branch validators merge collected branch errors into the outer
+            // list with addAll and restore it here, bypassing addError.
+            this.errors = errors;
+            abortErrorLimit(maxErrors, null, null, getEvaluationPath());
+        }
         this.errors = errors;
+    }
+
+    private void abortErrorLimit(int maxErrors, SchemaLocation schemaLocation, NodePath instanceLocation,
+            NodePath evaluationPath) {
+        evaluationAbort = new ValidationLimitExceededException(
+                ValidationLimitExceededException.LimitKind.ERRORS, maxErrors,
+                evaluationState == null ? 0 : evaluationState.admittedSteps,
+                evaluationState == null ? 0 : evaluationState.activeDepth,
+                schemaLocation, instanceLocation, evaluationPath);
+        throw evaluationAbort;
     }
 
     /**
