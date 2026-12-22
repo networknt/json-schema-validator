@@ -166,6 +166,54 @@ class AbsoluteIriTest {
     }
 
     @Test
+    void networkPathRemovesDotSegments() {
+        AbsoluteIri iri = new AbsoluteIri("https://a.com/x.json");
+        assertEquals("https://b.com/c.json", iri.resolve("//b.com/a/../c.json").toString());
+        assertEquals("https://b.com/a/c.json?q=1", iri.resolve("//b.com/a/./c.json?q=1").toString());
+        assertEquals("https://b.com", iri.resolve("//b.com").toString());
+    }
+
+    @Test
+    void rootPathRemovesDotSegments() {
+        AbsoluteIri iri = new AbsoluteIri("https://a.com/x.json");
+        assertEquals("https://a.com/c.json", iri.resolve("/a/../c.json").toString());
+        assertEquals("https://a.com/c.json", iri.resolve("/../c.json").toString());
+        assertEquals("https://a.com/a/c.json#/defs/x", iri.resolve("/a/./b/../c.json#/defs/x").toString());
+    }
+
+    @Test
+    void networkPathRelativeBaseWithColon() {
+        AbsoluteIri iri = new AbsoluteIri("dir/a:b.json");
+        assertEquals("//b.com/x.json", iri.resolve("//b.com/x.json").toString());
+    }
+
+    @Test
+    void networkPathClasspathBase() {
+        AbsoluteIri iri = new AbsoluteIri("classpath:schema/main.json");
+        assertEquals("classpath://other/x.json", iri.resolve("//other/x.json").toString());
+    }
+
+    @Test
+    void networkPathUrnBase() {
+        AbsoluteIri iri = new AbsoluteIri("urn:example:main");
+        assertEquals("urn://other/x.json", iri.resolve("//other/x.json").toString());
+    }
+
+    @Test
+    void networkPathSchemelessBase() {
+        AbsoluteIri iri = new AbsoluteIri("schema/main.json");
+        assertEquals("//other/x.json", iri.resolve("//other/x.json").toString());
+    }
+
+    @Test
+    void schemeInvalid() {
+        assertEquals("", AbsoluteIri.of("dir/a:b.json").getScheme());
+        assertEquals("", AbsoluteIri.of("1abc:def").getScheme());
+        assertEquals("", AbsoluteIri.of(":abc").getScheme());
+        assertEquals("svn+ssh", AbsoluteIri.of("svn+ssh://host/repo").getScheme());
+    }
+
+    @Test
     void schemeClasspath() {
         assertEquals("classpath", AbsoluteIri.of("classpath:resource/test.json").getScheme());
     }

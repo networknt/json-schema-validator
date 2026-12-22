@@ -119,10 +119,13 @@ public class AbsoluteIri {
             if (iri.startsWith("//")) {
                 // IRI is a network-path reference, relative to this scheme
                 String scheme = getScheme(parent);
-                return scheme.isEmpty() ? iri : scheme + ":" + iri;
+                int pathStart = iri.indexOf('/', 2);
+                String reference = pathStart == -1 ? iri
+                        : iri.substring(0, pathStart) + removeDotSegments(iri.substring(pathStart));
+                return scheme.isEmpty() ? reference : scheme + ":" + reference;
             } else if (iri.startsWith("/")) {
                 // IRI is relative to this root
-                return getSchemeAuthority(parent) + iri;
+                return getSchemeAuthority(parent) + removeDotSegments(iri);
             } else {
                 // IRI is relative to this path
                 String base = parent;
@@ -160,6 +163,48 @@ public class AbsoluteIri {
         }
     }
     
+    /**
+     * Removes the "." and ".." segments of an absolute path, as in RFC 3986 section
+     * 5.2.4. A query or fragment after the path is kept as it is.
+     *
+     * @param path the path, starting with "/"
+     * @return the path without dot segments
+     */
+    static String removeDotSegments(String path) {
+        int end = path.length();
+        for (int x = 0; x < path.length(); x++) {
+            char ch = path.charAt(x);
+            if (ch == '?' || ch == '#') {
+                end = x;
+                break;
+            }
+        }
+        String input = path.substring(0, end);
+        if (!input.contains("/.")) {
+            return path;
+        }
+        StringBuilder output = new StringBuilder();
+        while (!input.isEmpty()) {
+            if (input.startsWith("/./")) {
+                input = input.substring(2);
+            } else if (input.equals("/.")) {
+                input = "/";
+            } else if (input.startsWith("/../") || input.equals("/..")) {
+                input = input.length() == 3 ? "/" : input.substring(3);
+                int last = output.lastIndexOf("/");
+                output.setLength(last == -1 ? 0 : last);
+            } else {
+                int next = input.indexOf('/', 1);
+                if (next == -1) {
+                    next = input.length();
+                }
+                output.append(input, 0, next);
+                input = input.substring(next);
+            }
+        }
+        return output + path.substring(end);
+    }
+
     protected static String parent(String iri, int scheme) {
         int slash = iri.lastIndexOf('/');
         if (slash == -1) {
@@ -205,13 +250,22 @@ public class AbsoluteIri {
         if (iri == null) {
             return "";
         }
-        // iri refers to root
+        // RFC 3986 section 3.1: scheme = ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )
         int start = iri.indexOf(':');
-        if (start == -1) {
+        if (start < 1 || !isAsciiLetter(iri.charAt(0))) {
             return "";
-        } else {
-            return iri.substring(0, start);
         }
+        for (int x = 1; x < start; x++) {
+            char ch = iri.charAt(x);
+            if (!isAsciiLetter(ch) && !(ch >= '0' && ch <= '9') && ch != '+' && ch != '-' && ch != '.') {
+                return "";
+            }
+        }
+        return iri.substring(0, start);
+    }
+
+    private static boolean isAsciiLetter(char ch) {
+        return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
     }
 
     @Override
