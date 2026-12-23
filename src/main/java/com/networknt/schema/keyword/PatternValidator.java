@@ -53,7 +53,21 @@ public class PatternValidator extends BaseKeywordValidator {
     }
 
     private boolean matches(ExecutionContext executionContext, String value, NodePath instanceLocation) {
-        return executionContext.matchesRegex(this.compiledPattern, value, this.schemaLocation, instanceLocation);
+        try {
+            return executionContext.matchesRegex(this.compiledPattern, value, this.schemaLocation,
+                    instanceLocation);
+        } catch (StackOverflowError e) {
+            // matchesRegex already converts the overflow into the limit abort
+            // when a regex budget is configured; reaching here means no budget,
+            // so fail closed as in #1419 rather than letting the overflow
+            // escape or reading it as a non-match. Catching only around the
+            // match keeps an overflow elsewhere (e.g. in addError()) visible.
+            logger.warn("Pattern '{}' could not be evaluated for a value of length {}: stack overflow",
+                    this.pattern, value.length());
+            throw new SchemaException("Pattern '" + this.pattern
+                    + "' could not be evaluated for a value of length " + value.length()
+                    + ": stack overflow during regular expression matching");
+        }
     }
 
     @Override
@@ -72,22 +86,6 @@ public class PatternValidator extends BaseKeywordValidator {
                         .arguments(this.pattern).build());
                 return;
             }
-        } catch (StackOverflowError e) {
-            // Deeply nested repetition recurses once per repetition in
-            // java.util.regex; with a regex budget configured this is the
-            // same incomplete-execution outcome as exhausting the budget.
-            ValidationLimitExceededException abort = executionContext
-                    .regexStackOverflowAbort(this.schemaLocation, instanceLocation, e);
-            if (abort != null) {
-                throw abort;
-            }
-            // No regex budget configured: fail closed as in #1419 rather than
-            // letting the overflow escape or reading it as a non-match.
-            logger.warn("Pattern '{}' could not be evaluated for a value of length {}: stack overflow",
-                    this.pattern, node.asString().length());
-            throw new SchemaException("Pattern '" + this.pattern
-                    + "' could not be evaluated for a value of length " + node.asString().length()
-                    + ": stack overflow during regular expression matching");
         } catch (SchemaException | FailFastAssertionException | ValidationLimitExceededException e) {
             throw e;
         } catch (RuntimeException e) {
