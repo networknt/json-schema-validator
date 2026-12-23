@@ -94,6 +94,12 @@ class JDKRegularExpressionTest {
         LETTER("\\p{Letter}", "hello", true),
         NUMBER("\\p{Number}", "1", true),
         LOWERCASE_LETTER("\\p{Lowercase_Letter}", "A", false),
+        NOT_LETTER("^\\P{Letter}+$", "123", true),
+        NOT_LETTER_REJECTS_LETTER("^\\P{Letter}+$", "a", false),
+        LETTER_IN_CHARACTER_CLASS("^[\\p{Letter}\\d]+$", "abc1", true),
+        LETTER_IN_CHARACTER_CLASS_REJECTS_OTHER("^[\\p{Letter}\\d]+$", "abc-", false),
+        CASED_LETTER("^\\p{Cased_Letter}+$", "aA", true),
+        CASED_LETTER_REJECTS_MODIFIER_LETTER("^\\p{Cased_Letter}+$", "\u02B0", false),
         ;
 
         String regex;
