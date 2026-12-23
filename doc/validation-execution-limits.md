@@ -30,6 +30,7 @@ These limits do not provide a wall-clock timeout, heap quota, primitive-operatio
 | --- | --- | --- | --- |
 | `maxEvaluationSteps` | `long` | `0` | Maximum admitted schema-entry and keyword-dispatch steps; zero means unlimited. |
 | `maxEvaluationDepth` | `int` | `0` | Maximum simultaneously active schema evaluation frames, including the root; zero means unlimited. |
+| `maxErrors` | `int` | `0` | Maximum errors collected in any one error list; zero means unlimited. The cap is checked on each append, including `propertyNames` accumulation and `anyOf`/`oneOf` branch errors as they are merged, and is snapshotted at execution start like the other limits. |
 
 Negative values are rejected when configuration is built. These are application policy options, not schema keywords. There is no universal finite default: valid workload sizes and recursion patterns vary.
 

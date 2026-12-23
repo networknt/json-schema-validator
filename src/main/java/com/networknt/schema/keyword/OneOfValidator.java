@@ -150,6 +150,7 @@ public class OneOfValidator extends BaseKeywordValidator {
                                  * discarded.
                                  */
                                 discriminatorErrors = new ArrayList<>(subSchemaErrors);
+                                executionContext.checkCollectedErrors(discriminatorErrors, existingErrors.size());
                                 allErrors = null; // This is no longer needed
                             }
                         }
@@ -160,6 +161,7 @@ public class OneOfValidator extends BaseKeywordValidator {
                                 allErrors = new ArrayList<>();
                             }
                             allErrors.addAll(subSchemaErrors);
+                            executionContext.checkCollectedErrors(allErrors, existingErrors.size());
                         }
                     }
                 } else if (!subSchemaErrors.isEmpty() && reportChildErrors(executionContext)) {
@@ -168,6 +170,7 @@ public class OneOfValidator extends BaseKeywordValidator {
                         allErrors = new ArrayList<>();
                     }
                     allErrors.addAll(subSchemaErrors);
+                    executionContext.checkCollectedErrors(allErrors, existingErrors.size());
                 }
                 index++;
             }

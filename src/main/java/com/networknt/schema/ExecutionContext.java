@@ -40,12 +40,14 @@ public class ExecutionContext {
     private static final class EvaluationState {
         private final long maxSteps;
         private final int maxDepth;
+        private final int maxErrors;
         private long admittedSteps;
         private long activeDepth;
 
         private EvaluationState(ExecutionConfig config) {
             this.maxSteps = config.getMaxEvaluationSteps();
             this.maxDepth = config.getMaxEvaluationDepth();
+            this.maxErrors = config.getMaxErrors();
         }
     }
 
@@ -58,7 +60,8 @@ public class ExecutionContext {
                 return;
             }
             if (getExecutionConfig().getMaxEvaluationSteps() == 0
-                    && getExecutionConfig().getMaxEvaluationDepth() == 0) {
+                    && getExecutionConfig().getMaxEvaluationDepth() == 0
+                    && getExecutionConfig().getMaxErrors() == 0) {
                 evaluationPath = rootPath;
                 return;
             }
@@ -395,7 +398,60 @@ public class ExecutionContext {
         return this.errors;
     }
 
+    /**
+     * The error cap for the active execution. Like steps and depth it is
+     * snapshotted when the execution starts, so a callback cannot change,
+     * disable or enable it partway through; an execution that started
+     * unlimited (no state, but a schema frame is active) stays unlimited.
+     * Outside an execution the live configuration applies.
+     */
+    private int activeMaxErrors() {
+        if (evaluationState != null) {
+            return evaluationState.maxErrors;
+        }
+        return evaluationSchema.isEmpty() ? getExecutionConfig().getMaxErrors() : 0;
+    }
+
+    /**
+     * Appends to a list other than the current error list (for example the
+     * outer list a branch validator is collecting into), enforcing the cap on
+     * each append instead of only when the list is restored.
+     */
+    public void addError(List<Error> target, Error error) {
+        checkEvaluationAborted();
+        int maxErrors = activeMaxErrors();
+        if (maxErrors != 0 && target.size() >= maxErrors) {
+            abortErrorLimit(maxErrors, error.getSchemaLocation(), error.getInstanceLocation(),
+                    error.getEvaluationPath());
+        }
+        target.add(error);
+    }
+
+    /**
+     * Checks errors accumulated outside the current error list (for example
+     * anyOf/oneOf branch errors) as they are merged, so the accumulated list
+     * cannot grow without bound before it is restored to the outer list.
+     *
+     * @param accumulated the accumulated errors
+     * @param baseSize errors already present in the outer list
+     */
+    public void checkCollectedErrors(List<Error> accumulated, int baseSize) {
+        checkEvaluationAborted();
+        int maxErrors = activeMaxErrors();
+        if (maxErrors != 0 && baseSize + accumulated.size() > maxErrors) {
+            Error overCap = accumulated.get(Math.max(0, maxErrors - baseSize));
+            abortErrorLimit(maxErrors, overCap.getSchemaLocation(), overCap.getInstanceLocation(),
+                    overCap.getEvaluationPath());
+        }
+    }
+
     public void addError(Error error) {
+        checkEvaluationAborted();
+        int maxErrors = activeMaxErrors();
+        if (maxErrors != 0 && this.errors.size() >= maxErrors) {
+            abortErrorLimit(maxErrors, error.getSchemaLocation(), error.getInstanceLocation(),
+                    error.getEvaluationPath());
+        }
         this.errors.add(error);
         if (this.isFailFast()) {
             throw new FailFastAssertionException(error);
@@ -403,7 +459,27 @@ public class ExecutionContext {
     }
 
     public void setErrors(List<Error> errors) {
+        int maxErrors = activeMaxErrors();
+        if (maxErrors != 0 && errors.size() > maxErrors && evaluationAbort == null) {
+            // Branch validators merge collected branch errors into the outer
+            // list with addAll and restore it here, bypassing addError. Take
+            // the locations from the first error over the cap.
+            this.errors = errors;
+            Error overCap = errors.get(maxErrors);
+            abortErrorLimit(maxErrors, overCap.getSchemaLocation(), overCap.getInstanceLocation(),
+                    overCap.getEvaluationPath());
+        }
         this.errors = errors;
+    }
+
+    private void abortErrorLimit(int maxErrors, SchemaLocation schemaLocation, NodePath instanceLocation,
+            NodePath evaluationPath) {
+        evaluationAbort = new ValidationLimitExceededException(
+                ValidationLimitExceededException.LimitKind.ERRORS, maxErrors,
+                evaluationState == null ? 0 : evaluationState.admittedSteps,
+                evaluationState == null ? 0 : evaluationState.activeDepth,
+                schemaLocation, instanceLocation, evaluationPath);
+        throw evaluationAbort;
     }
 
     /**

@@ -591,6 +591,7 @@ The following is sample output from the Hierarchical format.
 | `writeOnly`                   | Used to indicate that the property should not be sent as part of the response payload, but only in the request payload. This affects the `writeOnly` keyword used for the OpenAPI dialect.                                      | `null`                |
 | `maxEvaluationSteps`          | Maximum admitted schema-entry and keyword-dispatch steps per validation or walk execution. Zero means unlimited; negative values are rejected. See [Validation execution limits](doc/validation-execution-limits.md). | `0` |
 | `maxEvaluationDepth`          | Maximum simultaneously active schema evaluation frames, including the root, references, and schema wrappers. Zero means unlimited; negative values are rejected. | `0` |
+| `maxErrors`                   | Maximum errors collected in any one error list; collecting one more aborts with `ValidationLimitExceededException` (`LimitKind.ERRORS`). Zero means unlimited; negative values are rejected. | `0` |
 
 ### Schema Registry Configuration
 
