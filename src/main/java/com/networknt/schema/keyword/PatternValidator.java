@@ -52,7 +52,21 @@ public class PatternValidator extends BaseKeywordValidator {
     }
 
     private boolean matches(String value) {
-        return this.compiledPattern.matches(value);
+        try {
+            return this.compiledPattern.matches(value);
+        } catch (StackOverflowError e) {
+            // java.util.regex recurses once per iteration of a repeated group, so a
+            // long value can overflow the stack. Do not turn this into a boolean:
+            // returning false would let an enclosing not/if/oneOf treat it as a real
+            // non-match and accept a forbidden value, and would report a valid value
+            // as an ordinary pattern mismatch. Fail closed with a dedicated exception
+            // so callers can tell an overflow apart from a mismatch.
+            logger.warn("Pattern '{}' could not be evaluated for a value of length {}: stack overflow",
+                    this.pattern, value.length());
+            throw new SchemaException("Pattern '" + this.pattern
+                    + "' could not be evaluated for a value of length " + value.length()
+                    + ": stack overflow during regular expression matching");
+        }
     }
 
     @Override
