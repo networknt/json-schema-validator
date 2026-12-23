@@ -35,17 +35,46 @@ class PatternValidatorTest {
         assertFalse(result);
     }
 
+    // Runs validation on a thread with a small stack so the overflow is
+    // deterministic regardless of the test runner's stack size, and returns
+    // whatever it threw (or null if validation completed).
+    private static Throwable validateOnSmallStack(Schema schema, String inputData) throws InterruptedException {
+        Throwable[] thrown = new Throwable[1];
+        Thread thread = new Thread(null, () -> {
+            try {
+                schema.validate(inputData, InputFormat.JSON);
+            } catch (Throwable t) {
+                thrown[0] = t;
+            }
+        }, "small-stack-pattern-test", 256 * 1024);
+        thread.start();
+        thread.join();
+        return thrown[0];
+    }
+
     @Test
-    void stackOverflowFromPatternIsReportedAsPatternError() {
+    void stackOverflowFromPatternThrowsSchemaException() throws InterruptedException {
         // java.util.regex recurses once per iteration of a repeated group, so this
-        // value overflows the stack instead of matching. validate() must return a
-        // pattern error rather than letting StackOverflowError escape.
+        // value overflows the stack instead of matching. The overflow must not be
+        // reported as an ordinary pattern mismatch: a caller cannot tell that apart
+        // from a real non-match, and the value actually satisfies the pattern.
         String schemaData = "{\"type\":\"string\",\"pattern\":\"^(a|b)*$\"}";
         Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema(schemaData);
         String inputData = "\"" + "ab".repeat(2500) + "\"";
-        var errors = schema.validate(inputData, InputFormat.JSON);
-        assertEquals(1, errors.size());
-        assertEquals("pattern", errors.get(0).getKeyword());
+        Throwable thrown = validateOnSmallStack(schema, inputData);
+        assertInstanceOf(SchemaException.class, thrown);
+        assertTrue(thrown.getMessage().contains("^(a|b)*$"));
+    }
+
+    @Test
+    void stackOverflowInsideNotDoesNotAcceptForbiddenValue() throws InterruptedException {
+        // Returning false on overflow would let "not" treat it as a real
+        // non-match and accept a value the schema forbids.
+        String schemaData = "{\"not\":{\"pattern\":\"^(a|b)*$\"}}";
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema(schemaData);
+        String inputData = "\"" + "ab".repeat(2500) + "\"";
+        Throwable thrown = validateOnSmallStack(schema, inputData);
+        assertInstanceOf(SchemaException.class, thrown);
     }
 
     @Test
