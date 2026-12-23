@@ -196,4 +196,27 @@ class RegexStepBudgetTest {
             }
         }
     }
+
+    @Test
+    void stackOverflowFromAddErrorIsNotConverted() {
+        // Only an overflow from the regex match itself is converted (limit
+        // abort with a budget, SchemaException without). An overflow raised
+        // while recording the error is a different failure and must surface
+        // unchanged, with or without a regex budget.
+        Schema schema = schema("{\"pattern\":\"^a+$\"}");
+        for (long budget : new long[] { 1_000_000, 0 }) {
+            StackOverflowError overflow = new StackOverflowError("addError overflow");
+            ExecutionContext context = new ExecutionContext(
+                    ExecutionConfig.builder().maxRegexSteps(budget).build()) {
+                @Override
+                public void addError(Error error) {
+                    throw overflow;
+                }
+            };
+            StackOverflowError thrown = assertThrows(StackOverflowError.class,
+                    () -> schema.validate(context, node(quoted("b"))));
+            assertSame(overflow, thrown);
+            assertFalse(context.isEvaluationAborted());
+        }
+    }
 }
