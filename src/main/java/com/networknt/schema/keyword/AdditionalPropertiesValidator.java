@@ -109,7 +109,8 @@ public class AdditionalPropertiesValidator extends BaseKeywordValidator {
         for (Iterator<Entry<String, JsonNode>> it = node.properties().iterator(); it.hasNext(); ) {
             Entry<String, JsonNode> entry = it.next();
             String pname = entry.getKey();
-            if (!allowedProperties.contains(pname) && !handledByPatternProperties(pname)) {
+            if (!allowedProperties.contains(pname)
+                    && !handledByPatternProperties(executionContext, pname, instanceLocation)) {
                 if (!allowAdditionalProperties) {
                     executionContext.addError(error().instanceNode(node).property(pname)
                             .instanceLocation(instanceLocation)
@@ -152,7 +153,8 @@ public class AdditionalPropertiesValidator extends BaseKeywordValidator {
         // Else continue walking.
         for (Iterator<String> it = node.propertyNames().iterator(); it.hasNext(); ) {
             String pname = it.next();
-            if (!allowedProperties.contains(pname) && !handledByPatternProperties(pname)) {
+            if (!allowedProperties.contains(pname)
+                    && !handledByPatternProperties(executionContext, pname, instanceLocation)) {
                 if (allowAdditionalProperties) {
                     if (additionalPropertiesSchema != null) {
                         additionalPropertiesSchema.walk(executionContext, node.get(pname), rootNode,
@@ -163,9 +165,12 @@ public class AdditionalPropertiesValidator extends BaseKeywordValidator {
         }
     }
 
-    private boolean handledByPatternProperties(String pname) {
+    private boolean handledByPatternProperties(ExecutionContext executionContext, String pname,
+            NodePath instanceLocation) {
         for (RegularExpression pattern : this.patternProperties) {
-            if (pattern.matches(pname)) {
+            // Metered like the patternProperties match itself, including on
+            // the walk path where patternProperties may not run first.
+            if (executionContext.matchesRegex(pattern, pname, this.schemaLocation, instanceLocation)) {
                 return true;
             }
         }

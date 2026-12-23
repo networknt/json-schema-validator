@@ -64,7 +64,7 @@ public class PatternPropertiesValidator extends BaseKeywordValidator {
             String name = field.getKey();
             JsonNode n = field.getValue();
             for (Map.Entry<RegularExpression, Schema> entry : schemas.entrySet()) {
-                if (entry.getKey().matches(name)) {
+                if (executionContext.matchesRegex(entry.getKey(), name, this.schemaLocation, instanceLocation)) {
                     NodePath path = instanceLocation.append(name);
                     int currentErrors = executionContext.getErrors().size();
                     Schema schema = entry.getValue();
