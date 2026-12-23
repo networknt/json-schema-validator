@@ -47,7 +47,9 @@ public class PropertyNamesValidator extends BaseKeywordValidator implements Keyw
                 final StringNode pnameText = StringNode.valueOf(pname);
                 innerSchema.validate(executionContext, pnameText, node, instanceLocation.append(pname));
                 for (final Error schemaError : schemaErrors) {
-                    existingErrors.add(
+                    // Checked append: the cap must bound existingErrors as each
+                    // property is processed, not only in the finally restore.
+                    executionContext.addError(existingErrors,
                             error().property(pname).instanceNode(node).instanceLocation(instanceLocation)
                                     .evaluationPath(executionContext.getEvaluationPath()).locale(executionContext.getExecutionConfig().getLocale())
                                     .arguments(pname, schemaError.getMessage()).build());

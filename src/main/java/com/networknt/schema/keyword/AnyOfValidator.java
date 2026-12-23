@@ -122,6 +122,7 @@ public class AnyOfValidator extends BaseKeywordValidator {
                              * discarded.
                              */
                             discriminatorErrors = new ArrayList<>(subSchemaErrors);
+                            executionContext.checkCollectedErrors(discriminatorErrors, existingErrors.size());
                             allErrors = null; // This is no longer needed
                         }
                     }
@@ -138,6 +139,7 @@ public class AnyOfValidator extends BaseKeywordValidator {
                         allErrors = new ArrayList<>();
                     }
                     allErrors.addAll(subSchemaErrors);
+                    executionContext.checkCollectedErrors(allErrors, existingErrors.size());
                 }
             }
         } finally {

@@ -16,6 +16,7 @@
 package com.networknt.schema;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -24,7 +25,13 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import com.networknt.schema.ValidationLimitExceededException.LimitKind;
+import com.networknt.schema.path.NodePath;
+import com.networknt.schema.path.PathType;
 import com.networknt.schema.serialization.JsonMapperFactory;
+import com.networknt.schema.walk.KeywordWalkHandler;
+import com.networknt.schema.walk.WalkEvent;
+import com.networknt.schema.walk.WalkFlow;
+import com.networknt.schema.walk.WalkListener;
 
 import tools.jackson.databind.JsonNode;
 
@@ -101,5 +108,79 @@ class MaxErrorsTest {
         schema.validate(context, node("[1,1]"));
         List<Error> errors = context.getErrors();
         assertTrue(errors.isEmpty());
+    }
+
+    @Test
+    void propertyNamesErrorsAreBoundedAsTheyAccumulate() {
+        // Each property name fails maxLength; the cap must abort while
+        // accumulating instead of building the whole list first.
+        StringBuilder input = new StringBuilder("{");
+        for (int i = 0; i < 100; i++) {
+            if (i > 0) {
+                input.append(',');
+            }
+            input.append("\"key").append(i).append("\":1");
+        }
+        input.append('}');
+        Schema schema = schema("{\"propertyNames\":{\"maxLength\":1}}");
+        ValidationLimitExceededException exception = assertThrows(ValidationLimitExceededException.class,
+                () -> schema.validate(context(10), node(input.toString())));
+        assertEquals(LimitKind.ERRORS, exception.getLimitKind());
+        assertNotNull(exception.getInstanceLocation());
+        assertNotNull(exception.getSchemaLocation());
+    }
+
+    @Test
+    void oneOfBranchErrorsAreCheckedAsTheyAccumulate() {
+        Schema schema = schema("{\"oneOf\":[{\"items\":{\"type\":\"string\"}},"
+                + "{\"items\":{\"type\":\"boolean\"}}]}");
+        ValidationLimitExceededException exception = assertThrows(ValidationLimitExceededException.class,
+                () -> schema.validate(context(3), node("[1,1]")));
+        assertEquals(LimitKind.ERRORS, exception.getLimitKind());
+        assertNotNull(exception.getInstanceLocation());
+        assertNotNull(exception.getSchemaLocation());
+    }
+
+    @Test
+    void mergedAnyOfErrorsCarryLocations() {
+        Schema schema = schema("{\"anyOf\":[{\"items\":{\"type\":\"string\"}},"
+                + "{\"items\":{\"type\":\"boolean\"}}]}");
+        ValidationLimitExceededException exception = assertThrows(ValidationLimitExceededException.class,
+                () -> schema.validate(context(3), node("[1,1]")));
+        assertNotNull(exception.getInstanceLocation());
+        assertNotNull(exception.getSchemaLocation());
+    }
+
+    private static ExecutionContext contextChangingMaxErrorsDuringWalk(int initial, int changed) {
+        ExecutionContext context = context(initial);
+        context.walkConfig(builder -> builder.keywordWalkHandler(KeywordWalkHandler.builder()
+                .keywordWalkListener("items", new WalkListener() {
+                    public WalkFlow onWalkStart(WalkEvent event) {
+                        event.getExecutionContext().executionConfig(config -> config.maxErrors(changed));
+                        return WalkFlow.CONTINUE;
+                    }
+                    public void onWalkEnd(WalkEvent event, List<Error> errors) { }
+                }).build()));
+        return context;
+    }
+
+    @Test
+    void callbackCannotDisableMaxErrorsDuringExecution() {
+        Schema schema = schema("{\"items\":{\"type\":\"string\"}}");
+        ExecutionContext context = contextChangingMaxErrorsDuringWalk(2, 0);
+        NodePath root = new NodePath(PathType.JSON_POINTER);
+        ValidationLimitExceededException exception = assertThrows(ValidationLimitExceededException.class,
+                () -> schema.walk(context, node("[1,1,1,1]"), node("[1,1,1,1]"), root, true));
+        assertEquals(LimitKind.ERRORS, exception.getLimitKind());
+        assertEquals(2, exception.getLimit());
+    }
+
+    @Test
+    void callbackCannotEnableMaxErrorsDuringUnlimitedExecution() {
+        Schema schema = schema("{\"items\":{\"type\":\"string\"}}");
+        ExecutionContext context = contextChangingMaxErrorsDuringWalk(0, 1);
+        NodePath root = new NodePath(PathType.JSON_POINTER);
+        schema.walk(context, node("[1,1,1,1]"), node("[1,1,1,1]"), root, true);
+        assertEquals(4, context.getErrors().size());
     }
 }
