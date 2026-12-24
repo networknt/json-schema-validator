@@ -47,6 +47,8 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 - `uri`, `uri-reference`, `iri` and `iri-reference` check the value as it is when `java.net.URI` cannot parse it. Since JDK 25, the input of the `URISyntaxException` is trimmed, or empty, depending on the `jdk.includeInExceptions` security property, so `http://` with a leading space was accepted and `about:` could be rejected.
 - `uri-template` no longer throws `StackOverflowError` on long templates, such as a 5,000-character literal or an expression with a 1,000-character variable name. Runs of literal and variable-name characters are matched without recursion.
 - `json-pointer` and `relative-json-pointer` no longer throw `StackOverflowError` with format assertions on when a reference token is long; 3.0.9 threw it at about 5,000 characters. Reference tokens are matched possessively, so a token of 100,000 characters is accepted too.
+- `patternProperties` and `additionalProperties` throw a `SchemaException` naming the pattern, as `pattern` does, instead of a `StackOverflowError` when a property name overflows the stack during regular expression matching and `maxRegexSteps` is not set. [#1428](https://github.com/networknt/json-schema-validator/issues/1428)
+- `patternProperties` no longer throws a `NullPointerException` for a matching property when the subschema has an `$id`.
 - Prevent descendant discriminator state from leaking between `oneOf` and `anyOf` branches in OpenAPI 3.0 and 3.1. [#1378](https://github.com/networknt/json-schema-validator/issues/1378)
 
 ### Security

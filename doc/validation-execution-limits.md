@@ -68,7 +68,7 @@ Effective limits are snapshotted at the first schema entry after registry, outpu
 
 The existing seven-argument protected constructor retains unlimited behavior. Its arguments contain no limit values, so an overriding subclass builder that still calls it cannot preserve inherited limit settings automatically.
 
-Subclass builders supporting these options must use the overload accepting both limits or the protected constructor accepting `BuilderSupport<?>`. The latter snapshots and validates all inherited options:
+Subclass builders supporting these options must use the protected constructor accepting `BuilderSupport<?>` or the ten-argument overload accepting `maxRegexSteps`. The nine-argument overload accepts only `maxEvaluationSteps` and `maxEvaluationDepth` and leaves regex matching unlimited. The `BuilderSupport<?>` constructor snapshots and validates all inherited options:
 
 ```java
 class CustomExecutionConfig extends ExecutionConfig {
@@ -90,7 +90,7 @@ class CustomBuilder extends ExecutionConfig.BuilderSupport<CustomBuilder> {
 }
 ```
 
-An existing overridden `build()` must be migrated explicitly; adding inherited setters does not change code in an external override. The library builder and copy builder preserve both limits.
+An existing overridden `build()` must be migrated explicitly; adding inherited setters does not change code in an external override. The library builder and copy builder preserve all limits.
 
 ## Accounting contract
 

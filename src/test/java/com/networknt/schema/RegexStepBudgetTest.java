@@ -198,6 +198,39 @@ class RegexStepBudgetTest {
     }
 
     @Test
+    void propertyNameStackOverflowIsLimitAbortWithBudgetAndSchemaExceptionWithout() throws InterruptedException {
+        // additionalProperties is called directly, since patternProperties
+        // matches the same names and would fail first.
+        Schema schema = schema("{\"patternProperties\":{\"^(a|b)*$\":{}},\"additionalProperties\":false}");
+        JsonNode value = node("{" + quoted("a".repeat(5_000)) + ":1}");
+        for (String keyword : new String[] { "patternProperties", "additionalProperties" }) {
+            KeywordValidator validator = schema.getValidators().stream()
+                    .filter(v -> keyword.equals(v.getKeyword())).findFirst().orElseThrow();
+            for (long budget : new long[] { 1_000_000, 0 }) {
+                ExecutionContext context = context(budget);
+                Throwable[] thrown = new Throwable[1];
+                Thread thread = new Thread(null, () -> {
+                    try {
+                        validator.validate(context, value, value, new NodePath(PathType.JSON_POINTER));
+                    } catch (Throwable t) {
+                        thrown[0] = t;
+                    }
+                }, "small-stack-property-name-test", 256 * 1024);
+                thread.start();
+                thread.join();
+                if (budget > 0) {
+                    assertTrue(thrown[0] instanceof ValidationLimitExceededException,
+                            keyword + ": expected limit abort but got " + thrown[0]);
+                } else {
+                    assertTrue(thrown[0] instanceof SchemaException,
+                            keyword + ": expected SchemaException but got " + thrown[0]);
+                    assertTrue(thrown[0].getMessage().contains("'^(a|b)*$'"), thrown[0].getMessage());
+                }
+            }
+        }
+    }
+
+    @Test
     void stackOverflowFromAddErrorIsNotConverted() {
         // Only an overflow from the regex match itself is converted (limit
         // abort with a budget, SchemaException without). An overflow raised
