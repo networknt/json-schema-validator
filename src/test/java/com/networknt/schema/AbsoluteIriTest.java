@@ -206,6 +206,47 @@ class AbsoluteIriTest {
     }
 
     @Test
+    void networkPathSchemelessBaseKeepsAuthority() {
+        AbsoluteIri iri = AbsoluteIri.of("schema/main.json").resolve("//other/x.json");
+        assertEquals("//other/x.json", iri.toString());
+        assertEquals("//other/y.json", iri.resolve("/y.json").toString());
+        assertEquals("//other/y.json", iri.resolve("../../y.json").toString());
+        assertEquals("//other/y.json", iri.resolve("y.json").toString());
+        assertEquals("//other", AbsoluteIri.of("//other").getSchemeAuthority());
+    }
+
+    @Test
+    void absoluteRemovesDotSegments() {
+        AbsoluteIri iri = new AbsoluteIri("https://a.com/x.json");
+        assertEquals("https://a.com/c.json", iri.resolve("https://a.com/a/../c.json").toString());
+        assertEquals(iri.resolve("/a/../c.json"), iri.resolve("https://a.com/a/../c.json"));
+        assertEquals("https://a.com/a/c.json?q=/x/../y", iri.resolve("https://a.com/a/./b/../c.json?q=/x/../y").toString());
+        assertEquals("https://b.com?file=/a/../c.json", iri.resolve("https://b.com?file=/a/../c.json").toString());
+        assertEquals("file:///tmp/c.json", iri.resolve("file:///tmp/a/../c.json").toString());
+        assertEquals("classpath:/c.json", iri.resolve("classpath:/a/../c.json").toString());
+    }
+
+    @Test
+    void absoluteOpaqueKeepsDotSegments() {
+        AbsoluteIri iri = new AbsoluteIri("https://a.com/x.json");
+        assertEquals("classpath:a/../c.json", iri.resolve("classpath:a/../c.json").toString());
+        assertEquals("urn:example:a/../c", iri.resolve("urn:example:a/../c").toString());
+    }
+
+    @Test
+    void networkPathAuthorityEndsAtQueryOrFragment() {
+        AbsoluteIri iri = new AbsoluteIri("https://a.com/x.json");
+        assertEquals("https://b.com?file=/a/../c.json", iri.resolve("//b.com?file=/a/../c.json").toString());
+        assertEquals("https://b.com#/a/../x", iri.resolve("//b.com#/a/../x").toString());
+    }
+
+    @Test
+    void rootPathAuthorityEndsAtQuery() {
+        AbsoluteIri iri = new AbsoluteIri("https://b.com?file=/a/../c.json");
+        assertEquals("https://b.com/y.json", iri.resolve("/y.json").toString());
+    }
+
+    @Test
     void schemeInvalid() {
         assertEquals("", AbsoluteIri.of("dir/a:b.json").getScheme());
         assertEquals("", AbsoluteIri.of("1abc:def").getScheme());

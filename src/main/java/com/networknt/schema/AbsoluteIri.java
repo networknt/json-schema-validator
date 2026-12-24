@@ -110,7 +110,7 @@ public class AbsoluteIri {
     public static String resolve(String parent, String iri) {
         if (isAbsoluteIri(iri)) {
             // IRI is absolute
-            return iri;
+            return removeDotSegmentsFromAbsoluteIri(iri);
         } else {
             // IRI is relative to this
             if (parent == null) {
@@ -119,9 +119,7 @@ public class AbsoluteIri {
             if (iri.startsWith("//")) {
                 // IRI is a network-path reference, relative to this scheme
                 String scheme = getScheme(parent);
-                int pathStart = iri.indexOf('/', 2);
-                String reference = pathStart == -1 ? iri
-                        : iri.substring(0, pathStart) + removeDotSegments(iri.substring(pathStart));
+                String reference = removeDotSegmentsAfterAuthority(iri, 2);
                 return scheme.isEmpty() ? reference : scheme + ":" + reference;
             } else if (iri.startsWith("/")) {
                 // IRI is relative to this root
@@ -129,14 +127,12 @@ public class AbsoluteIri {
             } else {
                 // IRI is relative to this path
                 String base = parent;
-                int scheme = parent.indexOf("://");
+                int scheme = getAuthorityStart(parent);
                 if (scheme == -1) {
                     scheme = parent.indexOf(':');
                     if (scheme == -1) {
                         scheme = 0;
                     }
-                } else {
-                    scheme = scheme + 3;
                 }
                 base = parent(base, scheme);
 
@@ -205,6 +201,77 @@ public class AbsoluteIri {
         return output + path.substring(end);
     }
 
+    /**
+     * Removes the "." and ".." segments of the path of an absolute IRI with a
+     * hierarchical path, that is "scheme://authority/path" or "scheme:/path".
+     * Other absolute IRIs, such as "urn:example:a" or "classpath:schema/a.json",
+     * are returned as they are.
+     *
+     * @param iri the absolute IRI
+     * @return the IRI without dot segments in its path
+     */
+    static String removeDotSegmentsFromAbsoluteIri(String iri) {
+        String scheme = getScheme(iri);
+        if (scheme.isEmpty()) {
+            return iri;
+        }
+        int pathStart = scheme.length() + 1;
+        if (iri.startsWith("//", pathStart)) {
+            return removeDotSegmentsAfterAuthority(iri, pathStart + 2);
+        } else if (iri.startsWith("/", pathStart)) {
+            return iri.substring(0, pathStart) + removeDotSegments(iri.substring(pathStart));
+        }
+        return iri;
+    }
+
+    /**
+     * Removes the "." and ".." segments of the path after the authority that starts
+     * at the given index. The authority ends at the first "/", "?" or "#", and only
+     * a path starting with "/" is changed.
+     *
+     * @param iri            the IRI
+     * @param authorityStart the index of the authority
+     * @return the IRI without dot segments in its path
+     */
+    private static String removeDotSegmentsAfterAuthority(String iri, int authorityStart) {
+        int authorityEnd = getAuthorityEnd(iri, authorityStart);
+        if (authorityEnd < iri.length() && iri.charAt(authorityEnd) == '/') {
+            return iri.substring(0, authorityEnd) + removeDotSegments(iri.substring(authorityEnd));
+        }
+        return iri;
+    }
+
+    /**
+     * Returns the index of the authority, after "://" or a leading "//".
+     *
+     * @param iri to parse
+     * @return the index of the authority, or -1 if there is no authority
+     */
+    private static int getAuthorityStart(String iri) {
+        if (iri.startsWith("//")) {
+            return 2;
+        }
+        int index = iri.indexOf("://");
+        return index == -1 ? -1 : index + 3;
+    }
+
+    /**
+     * Returns the index of the first "/", "?" or "#" from the start of the authority.
+     *
+     * @param iri            to parse
+     * @param authorityStart the index of the authority
+     * @return the index where the authority ends
+     */
+    private static int getAuthorityEnd(String iri, int authorityStart) {
+        for (int x = authorityStart; x < iri.length(); x++) {
+            char ch = iri.charAt(x);
+            if (ch == '/' || ch == '?' || ch == '#') {
+                return x;
+            }
+        }
+        return iri.length();
+    }
+
     protected static String parent(String iri, int scheme) {
         int slash = iri.lastIndexOf('/');
         if (slash == -1) {
@@ -230,14 +297,12 @@ public class AbsoluteIri {
             return "";
         }
         // iri refers to root
-        int start = iri.indexOf("://");
+        int start = getAuthorityStart(iri);
         if (start == -1) {
-            start = 0;
-        } else {
-            start = start + 3;
+            int end = iri.indexOf('/');
+            return end != -1 ? iri.substring(0, end) : iri;
         }
-        int end = iri.indexOf('/', start);
-        return end != -1 ? iri.substring(0, end) : iri;
+        return iri.substring(0, getAuthorityEnd(iri, start));
     }
 
     /**
