@@ -19,9 +19,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
@@ -138,6 +140,34 @@ class OutputUnitTest {
         String output = JsonMapperFactory.getInstance().writeValueAsString(outputUnit);
         String expected = "{\"valid\":true,\"evaluationPath\":\"\",\"schemaLocation\":\"https://json-schema.org/schemas/example#\",\"instanceLocation\":\"\",\"annotations\":{\"properties\":[\"foo\",\"bar\"],\"title\":\"root\"},\"details\":[{\"valid\":true,\"evaluationPath\":\"/properties/foo/allOf/1\",\"schemaLocation\":\"https://json-schema.org/schemas/example#/properties/foo/allOf/1\",\"instanceLocation\":\"/foo\",\"annotations\":{\"properties\":[\"foo-prop\"],\"title\":\"foo-title\",\"additionalProperties\":[\"foo-prop\",\"unspecified-prop\"]},\"details\":[{\"valid\":true,\"evaluationPath\":\"/properties/foo/allOf/1/properties/foo-prop\",\"schemaLocation\":\"https://json-schema.org/schemas/example#/properties/foo/allOf/1/properties/foo-prop\",\"instanceLocation\":\"/foo/foo-prop\",\"annotations\":{\"title\":\"foo-prop-title\"}}]},{\"valid\":true,\"evaluationPath\":\"/properties/bar/$ref\",\"schemaLocation\":\"https://json-schema.org/schemas/example#/$defs/bar\",\"instanceLocation\":\"/bar\",\"annotations\":{\"properties\":[\"bar-prop\"],\"title\":\"bar-title\"},\"details\":[{\"valid\":true,\"evaluationPath\":\"/properties/bar/$ref/properties/bar-prop\",\"schemaLocation\":\"https://json-schema.org/schemas/example#/$defs/bar/properties/bar-prop\",\"instanceLocation\":\"/bar/bar-prop\",\"annotations\":{\"title\":\"bar-prop-title\"}}]}]}";
         assertEquals(expected, output);
+    }
+
+    @Test
+    void annotationCollectionSharesContainerCopyAcrossOutputUnits() {
+        SchemaRegistry factory = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12);
+        Schema schema = factory.getSchema("{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\","
+                + "\"items\":{\"default\":{\"a\":1}}}");
+
+        OutputUnit outputUnit = schema.validate("[1,2]", InputFormat.JSON, OutputFormat.LIST,
+                executionConfiguration -> executionConfiguration.executionConfig(executionConfig -> executionConfig
+                        .annotationCollectionEnabled(true).annotationCollectionFilter(keyword -> true)));
+
+        List<OutputUnit> details = outputUnit.getDetails();
+        Object first = null;
+        Object second = null;
+        for (OutputUnit detail : details) {
+            Object value = detail.getAnnotations().get("default");
+            if (value != null) {
+                if (first == null) {
+                    first = value;
+                } else if (second == null) {
+                    second = value;
+                }
+            }
+        }
+        assertNotNull(first);
+        assertNotNull(second);
+        assertSame(first, second);
     }
 
     enum FormatInput {
