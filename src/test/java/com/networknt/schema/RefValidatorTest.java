@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -102,6 +103,50 @@ class RefValidatorTest {
         Schema jsonSchema = factory.getSchema(mainSchema);
         List<Error> messages = jsonSchema.validate("\"string\"", InputFormat.JSON);
         assertEquals(1, messages.size());
+    }
+
+    @Test
+    void resolveNetworkPath() {
+        String mainSchema = "{\r\n"
+                + "  \"$id\": \"https://www.example.com/schema/test.json\",\r\n"
+                + "  \"$ref\": \"//www.example.org/integer.json\"\r\n"
+                + "}";
+
+        String otherSchema = "{\r\n"
+                + "  \"type\": \"integer\"\r\n"
+                + "}";
+
+        SchemaRegistry factory = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
+                builder -> builder.resourceLoaders(resourceLoaders -> resourceLoaders.resources(
+                        Collections.singletonMap("https://www.example.org/integer.json", otherSchema))));
+        Schema jsonSchema = factory.getSchema(mainSchema);
+        List<Error> messages = jsonSchema.validate("\"string\"", InputFormat.JSON);
+        assertEquals(1, messages.size());
+    }
+
+    @Test
+    void resolveRootPathWithDotSegmentsToEmbeddedSchema() {
+        String mainSchema = "{\r\n"
+                + "  \"$id\": \"https://a.com/x.json\",\r\n"
+                + "  \"$ref\": \"/a/../c.json\",\r\n"
+                + "  \"$defs\": {\r\n"
+                + "    \"c\": {\r\n"
+                + "      \"$id\": \"https://a.com/a/../c.json\",\r\n"
+                + "      \"type\": \"integer\"\r\n"
+                + "    }\r\n"
+                + "  }\r\n"
+                + "}";
+
+        List<String> loaded = new ArrayList<>();
+        SchemaRegistry factory = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
+                builder -> builder.resourceLoaders(resourceLoaders -> resourceLoaders.values(values -> values.add(0, iri -> {
+                    loaded.add(iri.toString());
+                    return null;
+                }))));
+        Schema jsonSchema = factory.getSchema(mainSchema);
+        List<Error> messages = jsonSchema.validate("\"string\"", InputFormat.JSON);
+        assertEquals(1, messages.size());
+        assertTrue(loaded.isEmpty(), () -> "Unexpected load of " + loaded);
     }
 
     @Test
