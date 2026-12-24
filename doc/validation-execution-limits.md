@@ -30,6 +30,7 @@ These limits do not provide a wall-clock timeout, heap quota, primitive-operatio
 | --- | --- | --- | --- |
 | `maxEvaluationSteps` | `long` | `0` | Maximum admitted schema-entry and keyword-dispatch steps; zero means unlimited. |
 | `maxEvaluationDepth` | `int` | `0` | Maximum simultaneously active schema evaluation frames, including the root; zero means unlimited. |
+| `maxRegexSteps` | `long` | `0` | Maximum regular-expression steps (character reads by the JDK regex engine) shared across every `pattern` and `patternProperties` match in one execution, including the sibling `patternProperties` check in `additionalProperties`; zero means unlimited. Exhausting it aborts with `LimitKind.REGEX_STEPS`, never a pass or a failure. This bounds backtracking that reads input but is **not a hard bound on match time**: the JDK matcher does not read a character on every step, so backtracking that only branches at the end of the input (for example many optional groups before a failing lookahead) reaches no `CharSequence` method, is not charged, and can still run long even with a small budget. Engines that do not read through a `CharSequence` (Joni, GraalJS) ignore the budget. A direct keyword-validator call outside a schema execution has no execution to share, so it is limited per match rather than per call. |
 
 Negative values are rejected when configuration is built. These are application policy options, not schema keywords. There is no universal finite default: valid workload sizes and recursion patterns vary.
 
@@ -135,7 +136,7 @@ If a post-walk callback fails during a limit abort, the limit exception remains 
 
 | Getter | Meaning |
 | --- | --- |
-| `getLimitKind()` | Nested `LimitKind.EVALUATION_STEPS` or `EVALUATION_DEPTH`. |
+| `getLimitKind()` | Nested `LimitKind.EVALUATION_STEPS`, `EVALUATION_DEPTH` or `REGEX_STEPS`. |
 | `getLimit()` | Configured capacity for that kind. |
 | `getAdmittedSteps()` | Steps admitted before refusal; saturating when unbounded. |
 | `getActiveDepth()` | Frames already active at refusal. A denied schema entry would add one. |

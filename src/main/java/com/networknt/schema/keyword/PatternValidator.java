@@ -22,6 +22,7 @@ import com.networknt.schema.FailFastAssertionException;
 import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaException;
 import com.networknt.schema.SchemaLocation;
+import com.networknt.schema.ValidationLimitExceededException;
 import com.networknt.schema.path.NodePath;
 import com.networknt.schema.SchemaContext;
 import com.networknt.schema.regex.RegularExpression;
@@ -51,16 +52,16 @@ public class PatternValidator extends BaseKeywordValidator {
         }
     }
 
-    private boolean matches(String value) {
+    private boolean matches(ExecutionContext executionContext, String value, NodePath instanceLocation) {
         try {
-            return this.compiledPattern.matches(value);
+            return executionContext.matchesRegex(this.compiledPattern, value, this.schemaLocation,
+                    instanceLocation);
         } catch (StackOverflowError e) {
-            // java.util.regex recurses once per iteration of a repeated group, so a
-            // long value can overflow the stack. Do not turn this into a boolean:
-            // returning false would let an enclosing not/if/oneOf treat it as a real
-            // non-match and accept a forbidden value, and would report a valid value
-            // as an ordinary pattern mismatch. Fail closed with a dedicated exception
-            // so callers can tell an overflow apart from a mismatch.
+            // matchesRegex already converts the overflow into the limit abort
+            // when a regex budget is configured; reaching here means no budget,
+            // so fail closed as in #1419 rather than letting the overflow
+            // escape or reading it as a non-match. Catching only around the
+            // match keeps an overflow elsewhere (e.g. in addError()) visible.
             logger.warn("Pattern '{}' could not be evaluated for a value of length {}: stack overflow",
                     this.pattern, value.length());
             throw new SchemaException("Pattern '" + this.pattern
@@ -79,13 +80,13 @@ public class PatternValidator extends BaseKeywordValidator {
         }
 
         try {
-            if (!matches(node.asString())) {
+            if (!matches(executionContext, node.asString(), instanceLocation)) {
                 executionContext.addError(error().instanceNode(node).instanceLocation(instanceLocation)
                         .evaluationPath(executionContext.getEvaluationPath()).locale(executionContext.getExecutionConfig().getLocale())
                         .arguments(this.pattern).build());
                 return;
             }
-        } catch (SchemaException | FailFastAssertionException e) {
+        } catch (SchemaException | FailFastAssertionException | ValidationLimitExceededException e) {
             throw e;
         } catch (RuntimeException e) {
             logger.error("Failed to apply pattern '{}' at {}: {}", this.pattern, instanceLocation, e.getMessage());
