@@ -22,7 +22,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests for JDKRegularExpression.
@@ -37,16 +36,6 @@ class JDKRegularExpressionTest {
     @Test
     void invalidNamedCapturingGroup() {
         assertThrows(RuntimeException.class, () -> new JDKRegularExpression("(?<name>)(?<name>)"));
-    }
-
-    /**
-     * These names are not valid in ECMA-262, which uses Nonspacing_Mark,
-     * Spacing_Mark and Decimal_Number.
-     */
-    @ParameterizedTest
-    @ValueSource(strings = { "\\p{Non_Spacing_Mark}", "\\p{Spacing_Combining_Mark}", "\\p{Decimal_Digit_Number}" })
-    void invalidCharacterPropertyName(String regex) {
-        assertThrows(RuntimeException.class, () -> new JDKRegularExpression(regex));
     }
 
     @Test
@@ -110,6 +99,12 @@ class JDKRegularExpressionTest {
         SPACING_MARK_REJECTS_NONSPACING_MARK("^\\p{Spacing_Mark}$", "\u0301", false),
         DECIMAL_NUMBER("^\\p{Decimal_Number}+$", "123", true),
         DECIMAL_NUMBER_REJECTS_LETTER_NUMBER("^\\p{Decimal_Number}$", "\u2160", false),
+        DEPRECATED_NON_SPACING_MARK("^\\p{Non_Spacing_Mark}$", "\u0301", true),
+        DEPRECATED_NON_SPACING_MARK_REJECTS_LETTER("^\\p{Non_Spacing_Mark}$", "a", false),
+        DEPRECATED_SPACING_COMBINING_MARK("^\\p{Spacing_Combining_Mark}$", "\u0903", true),
+        DEPRECATED_SPACING_COMBINING_MARK_REJECTS_NONSPACING_MARK("^\\p{Spacing_Combining_Mark}$", "\u0301", false),
+        DEPRECATED_DECIMAL_DIGIT_NUMBER("^\\p{Decimal_Digit_Number}+$", "123", true),
+        DEPRECATED_DECIMAL_DIGIT_NUMBER_REJECTS_LETTER_NUMBER("^\\p{Decimal_Digit_Number}$", "\u2160", false),
         COMBINING_MARK("^\\p{Combining_Mark}$", "\u0301", true),
         COMBINING_MARK_REJECTS_LETTER("^\\p{Combining_Mark}$", "a", false),
         PUNCT("^\\p{punct}+$", "!?", true),
@@ -123,6 +118,13 @@ class JDKRegularExpressionTest {
         ALPHABETIC("^\\p{Alphabetic}+$", "\u00E9a", true),
         ALPHABETIC_REJECTS_DIGIT("^\\p{Alphabetic}+$", "a1", false),
         ALPHA_IS_NOT_ASCII_ONLY("^\\p{Alpha}+$", "\u00E9a", true),
+        ALPHA_IN_CHARACTER_CLASS("^[\\p{Alpha}]$", "\u00E9", true),
+        ALPHA_IN_CHARACTER_CLASS_REJECTS_DIGIT("^[\\p{Alpha}]$", "1", false),
+        NOT_ALPHA("^\\P{Alpha}$", "1", true),
+        NOT_ALPHA_REJECTS_LETTER("^\\P{Alpha}$", "\u00E9", false),
+        NOT_ALPHA_IN_CHARACTER_CLASS_REJECTS_LETTER("^[\\P{Alpha}]$", "\u00E9", false),
+        NOT_GENERAL_CATEGORY_IN_CHARACTER_CLASS("^[\\P{gc=Letter}]$", "1", true),
+        NOT_GENERAL_CATEGORY_IN_CHARACTER_CLASS_REJECTS_LETTER("^[\\P{gc=Letter}]$", "a", false),
         WHITE_SPACE("^\\p{White_Space}+$", " \u00A0\u2003", true),
         WHITE_SPACE_REJECTS_LETTER("^\\p{White_Space}+$", " a", false),
         SPACE("^\\p{space}+$", "\u00A0", true),

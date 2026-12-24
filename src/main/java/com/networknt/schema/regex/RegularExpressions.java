@@ -140,6 +140,11 @@ public class RegularExpressions {
         LONGFORM_CHARACTER_PROPERTIES.put("Surrogate", "Cs");
         LONGFORM_CHARACTER_PROPERTIES.put("Unassigned", "Cn");
         LONGFORM_CHARACTER_PROPERTIES.put("digit", "Nd");
+        // Deprecated: not ECMA-262 names, kept so that schemas that already use them
+        // still load. Use Nonspacing_Mark, Spacing_Mark and Decimal_Number instead.
+        LONGFORM_CHARACTER_PROPERTIES.put("Non_Spacing_Mark", "Mn");
+        LONGFORM_CHARACTER_PROPERTIES.put("Spacing_Combining_Mark", "Mc");
+        LONGFORM_CHARACTER_PROPERTIES.put("Decimal_Digit_Number", "Nd");
         LONGFORM_CHARACTER_PROPERTIES.put("Combining_Mark", "M");
         LONGFORM_CHARACTER_PROPERTIES.put("punct", "P");
         LONGFORM_CHARACTER_PROPERTIES.put("cntrl", "Cc");
