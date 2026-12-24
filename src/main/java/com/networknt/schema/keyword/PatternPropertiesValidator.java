@@ -33,7 +33,8 @@ import java.util.Map.Entry;
  */
 public class PatternPropertiesValidator extends BaseKeywordValidator {
     public static final String PROPERTY = "patternProperties";
-    private final Map<RegularExpression, Schema> schemas = new IdentityHashMap<>();
+    private final Map<String, RegularExpression> patterns = new LinkedHashMap<>();
+    private final Map<String, Schema> schemas = new LinkedHashMap<>();
 
     public PatternPropertiesValidator(SchemaLocation schemaLocation, JsonNode schemaNode, Schema parentSchema,
                                       SchemaContext schemaContext) {
@@ -44,8 +45,8 @@ public class PatternPropertiesValidator extends BaseKeywordValidator {
         Iterator<String> names = schemaNode.propertyNames().iterator();
         while (names.hasNext()) {
             String name = names.next();
-            RegularExpression pattern = RegularExpression.compile(name, schemaContext);
-            schemas.put(pattern, schemaContext.newSchema(schemaLocation.append(name), 
+            patterns.put(name, RegularExpression.compile(name, schemaContext));
+            schemas.put(name, schemaContext.newSchema(schemaLocation.append(name), 
                     schemaNode.get(name), parentSchema));
         }
     }
@@ -63,12 +64,14 @@ public class PatternPropertiesValidator extends BaseKeywordValidator {
             Entry<String, JsonNode> field = fields.next();
             String name = field.getKey();
             JsonNode n = field.getValue();
-            for (Map.Entry<RegularExpression, Schema> entry : schemas.entrySet()) {
-                if (executionContext.matchesRegex(entry.getKey(), name, this.schemaLocation, instanceLocation)) {
+            for (Map.Entry<String, Schema> entry : schemas.entrySet()) {
+                String regex = entry.getKey();
+                if (executionContext.matchesRegex(patterns.get(regex), regex, name, this.schemaLocation,
+                        instanceLocation)) {
                     NodePath path = instanceLocation.append(name);
                     int currentErrors = executionContext.getErrors().size();
                     Schema schema = entry.getValue();
-                    executionContext.evaluationPathAddLast(schema.getSchemaLocation().getFragment().getElement(-1).toString());
+                    executionContext.evaluationPathAddLast(regex);
                     try {
                         schema.validate(executionContext, n, rootNode, path);
                     } finally {

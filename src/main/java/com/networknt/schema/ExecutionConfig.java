@@ -81,7 +81,9 @@ public class ExecutionConfig {
 
     /**
      * Legacy constructor with unlimited evaluation. Subclass builders that support
-     * limits must use the builder constructor or the overload accepting both limits.
+     * limits must use the builder constructor or the overload accepting
+     * {@code maxRegexSteps}. The overload accepting only {@code maxEvaluationSteps}
+     * and {@code maxEvaluationDepth} leaves regex matching unlimited.
      *
      * @param locale the locale
      * @param annotationCollectionEnabled whether to report annotations

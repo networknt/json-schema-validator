@@ -136,20 +136,23 @@ public class ExecutionContext {
     }
 
     /**
-     * Matches a regular expression under this execution's regex step budget,
-     * converting a regex-engine stack overflow into the same limit abort.
+     * Matches a regular expression under this execution's regex step budget.
+     * A regex-engine stack overflow gives the same limit abort if a budget is
+     * configured, and a {@link SchemaException} otherwise.
      * Shared by {@code pattern}, {@code patternProperties} and the sibling
      * {@code patternProperties} check in {@code additionalProperties}, so
      * every such match is metered and fails the same way.
      *
      * @param pattern the compiled pattern
+     * @param regex the regular expression the pattern was compiled from, for
+     *              the exception message
      * @param value the value to match
      * @param schemaLocation schema location of the pattern being matched
      * @param instanceLocation instance location of the value being matched
      * @return true if the value matches
      */
-    public boolean matchesRegex(RegularExpression pattern, String value, SchemaLocation schemaLocation,
-            NodePath instanceLocation) {
+    public boolean matchesRegex(RegularExpression pattern, String regex, String value,
+            SchemaLocation schemaLocation, NodePath instanceLocation) {
         try {
             return pattern.matches(value, regexStepBudget(schemaLocation, instanceLocation));
         } catch (StackOverflowError e) {
@@ -160,7 +163,10 @@ public class ExecutionContext {
             if (abort != null) {
                 throw abort;
             }
-            throw e;
+            // Fail closed: false would be read as a real non-match, for
+            // example by an enclosing not, if or oneOf.
+            throw new SchemaException("Pattern '" + regex + "' could not be evaluated for a value of length "
+                    + value.length() + ": stack overflow during regular expression matching");
         }
     }
 
