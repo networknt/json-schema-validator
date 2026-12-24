@@ -61,6 +61,11 @@ public class RegularExpressionsTest {
         GENERAL_CATEGORY_SHORT_VALUE("abc\\p{gc=L}abc", "abc\\p{gc=L}abc"),
         OTHER_PROPERTY_NAME("abc\\p{Script=Letter}abc", "abc\\p{Script=Letter}abc"),
         NO_BRACE("abc\\p{Letterabc", "abc\\p{Letterabc"),
+        NEGATED("abc\\P{Letter}abc", "abc\\P{L}abc"),
+        IN_CHARACTER_CLASS("[\\p{Letter}\\d]", "[\\p{L}\\d]"),
+        NEGATED_IN_NEGATED_CHARACTER_CLASS("[^\\P{Letter}]", "[^\\P{L}]"),
+        ESCAPED_BACKSLASH("\\\\p{Letter}", "\\\\p{Letter}"),
+        QUOTED_LITERAL_SECTION("\\Q\\p{Letter}\\E", "\\Q\\p{Letter}\\E"),
         ;
 
         String regex;

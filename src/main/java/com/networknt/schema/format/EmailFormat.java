@@ -18,7 +18,6 @@ package com.networknt.schema.format;
 
 import com.networknt.org.apache.commons.validator.routines.EmailValidator;
 import com.networknt.schema.ExecutionContext;
-import com.networknt.schema.utils.Strings;
 
 /**
  * Format for email.
@@ -36,7 +35,8 @@ public class EmailFormat implements Format {
 
     @Override
     public boolean matches(ExecutionContext executionContext, String value) {
-        if (Strings.containsNonAsciiWhitespace(value)) {
+        // The email format is ASCII-only; internationalized addresses use idn-email.
+        if (value != null && value.chars().anyMatch(ch -> ch > 0x7F)) {
             return false;
         }
         return this.emailValidator.isValid(value);

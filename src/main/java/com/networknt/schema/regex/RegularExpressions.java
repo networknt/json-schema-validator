@@ -105,7 +105,7 @@ public class RegularExpressions {
         LONGFORM_CHARACTER_PROPERTIES.put("Lowercase_Letter", "Ll");
         LONGFORM_CHARACTER_PROPERTIES.put("Uppercase_Letter", "Lu");
         LONGFORM_CHARACTER_PROPERTIES.put("Titlecase_Letter", "Lt");
-        LONGFORM_CHARACTER_PROPERTIES.put("Cased_Letter", "L&");
+        LONGFORM_CHARACTER_PROPERTIES.put("Cased_Letter", "LC");
         LONGFORM_CHARACTER_PROPERTIES.put("Modifier_Letter", "Lm");
         LONGFORM_CHARACTER_PROPERTIES.put("Other_Letter", "Lo");
         LONGFORM_CHARACTER_PROPERTIES.put("Mark", "M");
@@ -167,16 +167,18 @@ public class RegularExpressions {
 
     /**
      * The character properties in JDK is different from ECMA.
+     * <p>
+     * Both {@code \p{...}} and the negated {@code \P{...}} are replaced, inside
+     * and outside character classes.
      * 
      * @param regex the regex
      * @return the replacement
      */
     public static String replaceCharacterProperties(String regex, Map<String, String> replacements) {
-        if (regex.indexOf("\\p{") == -1) {
+        if (regex.indexOf("\\p{") == -1 && regex.indexOf("\\P{") == -1) {
             return regex;
         }
         StringBuilder result = new StringBuilder();
-        boolean inCharacterClass = false;
         boolean inLiteralSection = false; // This isn't supported by ECMA but by Java
         for (int i = 0; i < regex.length(); i++) {
             char ch = regex.charAt(i);
@@ -192,14 +194,14 @@ public class RegularExpressions {
                 }
                 continue;
             }
-            if (!inCharacterClass && regex.length() >= i + 3 && regex.startsWith("\\p{", i)) {
+            if (regex.length() >= i + 3 && (regex.startsWith("\\p{", i) || regex.startsWith("\\P{", i))) {
                 
                 // Find the matching closing brace '}'
                 int end = findClosingBrace(regex, i + 3);
 
                 if (end != -1) {
-                    // Found valid \p{...} outside character class and literal block
-                    result.append("\\p{");
+                    // Found valid \p{...} or \P{...} outside a literal block
+                    result.append(regex, i, i + 3);
                     String characterClass = regex.substring(i + 3, end);
                     String replacement = replaceCharacterProperty(characterClass, replacements);
                     if (replacement == null) {
@@ -224,16 +226,6 @@ public class RegularExpressions {
                     }
                     i++;
                 }
-                continue;
-            }
-            // Character Class
-            if (ch == '[') {
-                inCharacterClass = true;
-                result.append(ch);
-                continue;
-            } else if (ch == ']') {
-                inCharacterClass = false;
-                result.append(ch);
                 continue;
             }
             result.append(ch);

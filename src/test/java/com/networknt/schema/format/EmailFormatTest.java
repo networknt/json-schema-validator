@@ -68,6 +68,17 @@ class EmailFormatTest {
         assertTrue(messages.isEmpty(), "a quoted local part with an ASCII space should stay valid");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "a\u00e9@iana.org", "a@\u00e9.org", "\"test\\\u00a9\"@iana.org" })
+    void rejectsNonAsciiCharacters(String email) {
+        assertFalse(validateEmail(email).isEmpty(), email);
+    }
+
+    @Test
+    void acceptsAsciiIdnDomain() {
+        assertTrue(validateEmail("a@xn--9ca.org").isEmpty());
+    }
+
     /**
      * Reproduces issue #1164: a leading non-breaking space (U+00A0) should make
      * the email invalid, just like a regular leading space does, but it is
