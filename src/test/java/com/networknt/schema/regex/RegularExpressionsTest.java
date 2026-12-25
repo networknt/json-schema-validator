@@ -83,4 +83,28 @@ public class RegularExpressionsTest {
         String result = RegularExpressions.replaceCharacterProperties(input.regex, CHARACTER_CLASSES);
         assertEquals(input.result, result);
     }
+
+    enum GeneralCategoryValueInput {
+        ANY("\\p{gc=Any}"),
+        ANY_LONG_NAME("\\p{General_Category=Any}"),
+        ALPHA("\\p{gc=Alpha}"),
+        ALPHA_LONG_NAME("\\p{General_Category=Alpha}"),
+        NEGATED_ANY("\\P{gc=Any}"),
+        ;
+
+        String regex;
+
+        GeneralCategoryValueInput(String regex) {
+            this.regex = regex;
+        }
+    }
+
+    /**
+     * A binary property is not a value of General_Category, so it is left unchanged.
+     */
+    @ParameterizedTest
+    @EnumSource(GeneralCategoryValueInput.class)
+    void binaryPropertyIsNotReplacedAsGeneralCategory(GeneralCategoryValueInput input) {
+        assertEquals(input.regex, RegularExpressions.replaceLongformCharacterProperties(input.regex));
+    }
 }

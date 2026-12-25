@@ -19,6 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.regex.PatternSyntaxException;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -162,5 +164,17 @@ class JDKRegularExpressionTest {
         } else {
             assertFalse(regex.matches(input.input));
         }
+    }
+
+    @Test
+    void anyIsNotAGeneralCategory() {
+        assertThrows(PatternSyntaxException.class, () -> new JDKRegularExpression("^\\p{gc=Any}$"));
+    }
+
+    @Test
+    void alphaAsGeneralCategoryStillCompiles() {
+        RegularExpression regex = new JDKRegularExpression("^\\p{gc=Alpha}$");
+        assertTrue(regex.matches("a"));
+        assertFalse(regex.matches("1"));
     }
 }
