@@ -50,6 +50,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 - `patternProperties` and `additionalProperties` throw a `SchemaException` naming the pattern, as `pattern` does, instead of a `StackOverflowError` when a property name overflows the stack during regular expression matching and `maxRegexSteps` is not set. [#1428](https://github.com/networknt/json-schema-validator/issues/1428)
 - `patternProperties` no longer throws a `NullPointerException` for a matching property when the subschema has an `$id`.
 - Prevent descendant discriminator state from leaking between `oneOf` and `anyOf` branches in OpenAPI 3.0 and 3.1. [#1378](https://github.com/networknt/json-schema-validator/issues/1378)
+- Draft 2019-09 and Draft 2020-12 content annotations are collected only for string instances. `contentSchema` requires a sibling `contentMediaType` and preserves boolean schemas. Content is not decoded or validated in these drafts.
 
 ### Security
 

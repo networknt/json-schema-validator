@@ -21,6 +21,7 @@ import java.util.Objects;
 import java.util.Set;
 
 import com.networknt.schema.keyword.AnnotationKeyword;
+import com.networknt.schema.keyword.ContentAnnotationKeyword;
 import com.networknt.schema.keyword.Keyword;
 import com.networknt.schema.keyword.NonValidationKeyword;
 import com.networknt.schema.keyword.KeywordType;
@@ -62,8 +63,8 @@ public class Vocabulary {
     public static final Vocabulary DRAFT_2019_09_FORMAT = new Vocabulary("https://json-schema.org/draft/2019-09/vocab/format",
             KeywordType.FORMAT);
     public static final Vocabulary DRAFT_2019_09_CONTENT = new Vocabulary(
-            "https://json-schema.org/draft/2019-09/vocab/content", new AnnotationKeyword("contentMediaType"),
-            new AnnotationKeyword("contentEncoding"), new AnnotationKeyword("contentSchema"));
+            "https://json-schema.org/draft/2019-09/vocab/content", ContentAnnotationKeyword.CONTENT_MEDIA_TYPE,
+            ContentAnnotationKeyword.CONTENT_ENCODING, ContentAnnotationKeyword.CONTENT_SCHEMA);
 
     // 2020-12
     public static final Vocabulary DRAFT_2020_12_CORE = new Vocabulary("https://json-schema.org/draft/2020-12/vocab/core",
@@ -98,8 +99,8 @@ public class Vocabulary {
     public static final Vocabulary DRAFT_2020_12_FORMAT_ASSERTION = new Vocabulary(
             "https://json-schema.org/draft/2020-12/vocab/format-assertion", KeywordType.FORMAT);
     public static final Vocabulary DRAFT_2020_12_CONTENT = new Vocabulary(
-            "https://json-schema.org/draft/2020-12/vocab/content", new AnnotationKeyword("contentEncoding"),
-            new AnnotationKeyword("contentMediaType"), new AnnotationKeyword("contentSchema"));
+            "https://json-schema.org/draft/2020-12/vocab/content", ContentAnnotationKeyword.CONTENT_ENCODING,
+            ContentAnnotationKeyword.CONTENT_MEDIA_TYPE, ContentAnnotationKeyword.CONTENT_SCHEMA);
 
     // OpenAPI 3.1
     public static final Vocabulary OPENAPI_3_1_BASE = new Vocabulary("https://spec.openapis.org/oas/3.1/vocab/base",
