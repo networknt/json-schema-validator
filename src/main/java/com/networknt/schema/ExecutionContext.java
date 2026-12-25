@@ -220,6 +220,9 @@ public class ExecutionContext {
     }
 
     void exitEvaluation() {
+        if (evaluationSchema.isEmpty() && annotations != null) {
+            annotations.finishEvaluation();
+        }
         if (evaluationState == null) {
             return;
         }
@@ -462,8 +465,21 @@ public class ExecutionContext {
         checkEvaluationAborted();
         if (this.annotations == null) {
             this.annotations = new Annotations();
+            if (!evaluationSchema.isEmpty()) {
+                annotations.checkpoint();
+            }
         }
         return annotations;
+    }
+
+    int annotationCheckpoint() {
+        return annotations == null ? 0 : annotations.checkpoint();
+    }
+
+    void invalidateAnnotationsSince(int checkpoint) {
+        if (annotations != null) {
+            annotations.invalidateSince(checkpoint);
+        }
     }
 
 //    public InstanceResults getInstanceResults() {

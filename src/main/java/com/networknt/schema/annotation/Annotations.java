@@ -40,11 +40,15 @@ public class Annotations {
      */
     private final Map<NodePath, List<Annotation>> values = new LinkedHashMap<>();
 
+    // Only annotations from the current evaluation are journaled, in insertion order.
+    private List<Annotation> evaluationJournal;
+
     /**
      * Gets the annotations.
      * <p>
-     * instancePath to annotation
-     * 
+     * instancePath to annotation. Use {@link #put(Annotation)} to add annotations
+     * so that active schema evaluations can track them.
+     *
      * @return the annotations
      */
     public Map<NodePath, List<Annotation>> asMap() {
@@ -58,7 +62,44 @@ public class Annotations {
      */
     public void put(Annotation annotation) {
         this.values.computeIfAbsent(annotation.getInstanceLocation(), (k) -> new ArrayList<>()).add(annotation);
+        if (evaluationJournal != null) {
+            evaluationJournal.add(annotation);
+        }
+    }
 
+    /**
+     * Marks the start of a schema evaluation. The journal is allocated lazily.
+     *
+     * @return the position of the first annotation in this evaluation
+     */
+    public int checkpoint() {
+        if (evaluationJournal == null) {
+            evaluationJournal = new ArrayList<>();
+        }
+        return evaluationJournal.size();
+    }
+
+    /**
+     * Drops annotations added since a checkpoint, without removing them from the
+     * diagnostic output. Remove the dropped entries from the journal so failed
+     * ancestors do not process them again.
+     *
+     * @param checkpoint the checkpoint of the failed evaluation
+     */
+    public void invalidateSince(int checkpoint) {
+        if (evaluationJournal != null) {
+            for (int i = evaluationJournal.size() - 1; i >= checkpoint; i--) {
+                evaluationJournal.remove(i).setValid(false);
+            }
+        }
+    }
+
+    /**
+     * Releases the journal after the outermost evaluation, retaining all annotations
+     * and their validity flags for output.
+     */
+    public void finishEvaluation() {
+        evaluationJournal = null;
     }
 
     @Override

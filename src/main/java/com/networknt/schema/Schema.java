@@ -40,7 +40,6 @@ import com.networknt.schema.path.PathType;
 import com.networknt.schema.resource.ClasspathResourceLoader;
 import com.networknt.schema.resource.InputStreamSource;
 import com.networknt.schema.resource.ResourceLoader;
-import com.networknt.schema.annotation.Annotation;
 import com.networknt.schema.keyword.KeywordType;
 import com.networknt.schema.utils.JsonNodes;
 
@@ -630,7 +629,9 @@ public class Schema implements Validator {
         if (this.unevaluatedItemsPresent) {
             executionContext.unevaluatedItemsPresent = this.unevaluatedItemsPresent;
         }
+        int annotationCheckpoint = 0;
         try {
+            annotationCheckpoint = executionContext.annotationCheckpoint();
             int currentErrors = executionContext.getErrors().size();
             // Indexed loop: a for-each over the unmodifiable validators list allocates two
             // iterators on every schema evaluation, which adds up on large instances.
@@ -649,20 +650,13 @@ public class Schema implements Validator {
                 }
             }
             if (executionContext.getErrors().size() > currentErrors) {
-                // Failed with assertion set result and drop all annotations from this schema
-                // and all subschemas
-                List<Annotation> annotations = executionContext.getAnnotations().asMap().get(instanceLocation);
-                if (annotations != null) {
-                    for (Annotation annotation : annotations) {
-                        if (annotation.getEvaluationPath().startsWith(executionContext.getEvaluationPath())) {
-                            annotation.setValid(false);
-                        }
-                    }
-                }
-                
-                //executionContext.getInstanceResults().setResult(instanceLocation, getSchemaLocation(), executionContext.getEvaluationPath(), false);
+                // Discard annotations from this failed evaluation, including descendants.
+                executionContext.invalidateAnnotationsSince(annotationCheckpoint);
             }
         } catch (RuntimeException | java.lang.Error failure) {
+            if (failure instanceof FailFastAssertionException) {
+                executionContext.invalidateAnnotationsSince(annotationCheckpoint);
+            }
             executionContext.preserveEvaluationAbort(failure);
             throw failure;
         } finally {
@@ -1599,7 +1593,9 @@ public class Schema implements Validator {
         if (this.unevaluatedItemsPresent) {
             executionContext.unevaluatedItemsPresent = this.unevaluatedItemsPresent;
         }
+        int annotationCheckpoint = 0;
         try {
+            annotationCheckpoint = executionContext.annotationCheckpoint();
             List<Error> keywordErrors = executionContext.getErrors();
             int currentErrors = keywordErrors.size();
             // Indexed loop, as in validate: avoids two iterator allocations per walked schema.
@@ -1639,7 +1635,13 @@ public class Schema implements Validator {
                     }
                 }
             }
+            if (shouldValidateSchema && keywordErrors.size() > currentErrors) {
+                executionContext.invalidateAnnotationsSince(annotationCheckpoint);
+            }
         } catch (RuntimeException | java.lang.Error failure) {
+            if (shouldValidateSchema && failure instanceof FailFastAssertionException) {
+                executionContext.invalidateAnnotationsSince(annotationCheckpoint);
+            }
             executionContext.preserveEvaluationAbort(failure);
             throw failure;
         } finally {
