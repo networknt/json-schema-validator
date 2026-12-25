@@ -16,6 +16,8 @@
 
 package com.networknt.schema.format;
 
+import java.util.regex.Pattern;
+
 import com.networknt.org.apache.commons.validator.routines.EmailValidator;
 import com.networknt.schema.ExecutionContext;
 import com.networknt.schema.utils.Strings;
@@ -24,6 +26,8 @@ import com.networknt.schema.utils.Strings;
  * Format for idn-email.
  */
 public class IdnEmailFormat implements Format {
+    private static final Pattern LEADING_COMBINING_MARK = Pattern.compile("(?:^|[.\u3002\uff0e\uff61])\\p{M}");
+
     private final EmailValidator emailValidator;
 
     public IdnEmailFormat() {
@@ -37,6 +41,11 @@ public class IdnEmailFormat implements Format {
     @Override
     public boolean matches(ExecutionContext executionContext, String value) {
         if (Strings.containsNonAsciiWhitespace(value)) {
+            return false;
+        }
+        // RFC 5891 section 4.2.3.2 prohibits leading combining marks in domain labels.
+        int at = value == null ? -1 : value.lastIndexOf('@');
+        if (at >= 0 && LEADING_COMBINING_MARK.matcher(value).region(at + 1, value.length()).find()) {
             return false;
         }
         return this.emailValidator.isValid(value);

@@ -51,6 +51,18 @@ class EmailFormatTest {
                 executionContext -> executionContext.executionConfig(executionConfig -> executionConfig.formatAssertionsEnabled(true)));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "test@255.255.255.255", "test@127.0.0.1", "test@[127.0.0.1]", "test@123.com" })
+    void acceptsIpv4LookingDomainsAndAddressLiterals(String email) {
+        assertTrue(validateEmail(email).isEmpty(), email);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "test@[127.0.0.256]", "test@[127.0.0.1", "test@a[127.0.0.1]", "test@127..0.1", "test@127.0.0.1." })
+    void rejectsMalformedDomainsAndAddressLiterals(String email) {
+        assertFalse(validateEmail(email).isEmpty(), email);
+    }
+
     /** Sanity check that the test harness accepts a plainly valid email. */
     @Test
     void validEmailShouldPass() {
@@ -100,5 +112,17 @@ class EmailFormatTest {
         String whitespace = new String(Character.toChars(codePoint));
         List<Error> messages = validateEmail(whitespace + "name@email.com");
         assertFalse(messages.isEmpty(), "email with a leading non-ASCII whitespace character should be invalid");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "test\\@test@iana.org", "test\\a@iana.org", "test\\.@iana.org" })
+    void rejectsUnquotedEscapes(String email) {
+        assertFalse(validateEmail(email).isEmpty(), email);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\"test\\@test\"@iana.org", "\"test\\a\"@iana.org", "\"test\\\\\"@iana.org" })
+    void acceptsQuotedPairs(String email) {
+        assertTrue(validateEmail(email).isEmpty(), email);
     }
 }

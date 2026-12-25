@@ -51,6 +51,11 @@ class IdnEmailFormatTest {
                 executionContext -> executionContext.executionConfig(executionConfig -> executionConfig.formatAssertionsEnabled(true)));
     }
 
+    @Test
+    void acceptsIpv4LookingDomain() {
+        assertTrue(validateIdnEmail("\u03b4@255.255.255.255").isEmpty());
+    }
+
     /** Sanity check that the test harness accepts a plainly valid idn-email. */
     @Test
     void validIdnEmailShouldPass() {
@@ -68,6 +73,20 @@ class IdnEmailFormatTest {
         String localPart = "m" + new String(Character.toChars(0x00FC)) + "nchen";
         List<Error> messages = validateIdnEmail(localPart + "@example.com");
         assertTrue(messages.isEmpty(), "idn-email should allow a non-ASCII letter in the local part");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\u03b4\u03bf\u03ba\u03b9\u03bc\u03ae@\u0300\ub840.\ud14c\uc2a4\ud2b8", "user@\u0300a.example.com",
+            "user@a.\u0300b.com", "user@a\u3002\u0300b.com" })
+    void rejectsDomainLabelsStartingWithCombiningMarks(String email) {
+        assertFalse(validateIdnEmail(email).isEmpty(), email);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "user@cafe\u0301.com", "cafe\u0301@example.com", "\u0300@example.com",
+            "\"a.\u0300@b\"@example.com", "user@[127.0.0.1]" })
+    void acceptsCombiningMarksOutsideDomainLabelStart(String email) {
+        assertTrue(validateIdnEmail(email).isEmpty(), email);
     }
 
     /**
@@ -90,5 +109,11 @@ class IdnEmailFormatTest {
         String whitespace = new String(Character.toChars(codePoint));
         List<Error> messages = validateIdnEmail(whitespace + "name@email.com");
         assertFalse(messages.isEmpty(), "idn-email with a leading non-ASCII whitespace character should be invalid");
+    }
+
+    @Test
+    void rejectsUnquotedEscapeButAllowsQuotedPair() {
+        assertFalse(validateIdnEmail("\u03b4\\@test@iana.org").isEmpty());
+        assertTrue(validateIdnEmail("\"\u03b4\\@test\"@iana.org").isEmpty());
     }
 }
