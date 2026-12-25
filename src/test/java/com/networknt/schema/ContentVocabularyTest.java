@@ -1,0 +1,183 @@
+/*
+ * Copyright (c) 2023 the original author or authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.networknt.schema;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
+
+import com.networknt.schema.annotation.Annotation;
+import com.networknt.schema.serialization.JsonMapperFactory;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+class ContentVocabularyTest {
+
+    private static final ObjectMapper MAPPER = JsonMapperFactory.getInstance();
+    private static final String CONTENT_SCHEMA = """
+            {"contentEncoding":"base64","contentMediaType":"application/json",
+             "contentSchema":{"type":"number"}}
+            """;
+
+    private static Stream<SpecificationVersion> modernDrafts() {
+        return Stream.of(SpecificationVersion.DRAFT_2019_09, SpecificationVersion.DRAFT_2020_12);
+    }
+
+    private static Stream<Arguments> nonStringInstances() {
+        return modernDrafts().flatMap(draft -> Stream.of("42", "1.5", "true", "false", "null", "[]", "{}")
+                .map(instance -> Arguments.of(draft, instance)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("nonStringInstances")
+    void contentAnnotationsDoNotApplyToNonStrings(SpecificationVersion draft, String instance) {
+        Schema schema = SchemaRegistry.withDefaultDialect(draft).getSchema(CONTENT_SCHEMA);
+        Result result = validate(schema, instance);
+        assertTrue(result.getErrors().isEmpty());
+        assertTrue(contentAnnotations(result).isEmpty());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = SpecificationVersion.class, names = {"DRAFT_2019_09", "DRAFT_2020_12"})
+    void contentKeywordsAreOnlyAnnotations(SpecificationVersion draft) {
+        Schema schema = SchemaRegistry.withDefaultDialect(draft).getSchema(CONTENT_SCHEMA);
+        // Neither invalid base64 nor decoded content that fails the content schema
+        // may invalidate the enclosing string.
+        for (String instance : List.of("\"not base64!\"", "\"e30=\"", "\"NDI=\"", "\"\"")) {
+            Result result = validate(schema, instance);
+            assertTrue(result.getErrors().isEmpty());
+            assertEquals(MAPPER.readTree(CONTENT_SCHEMA), MAPPER.valueToTree(contentAnnotations(result)));
+        }
+    }
+
+    private static Stream<Arguments> withoutSiblingMediaType() {
+        return modernDrafts().flatMap(draft -> Stream.of(
+                "{\"contentSchema\":{\"type\":\"number\"}}",
+                "{\"contentEncoding\":\"base64\",\"contentSchema\":{\"type\":\"number\"}}",
+                "{\"allOf\":[{\"contentMediaType\":\"application/json\"},{\"contentSchema\":{\"type\":\"number\"}}]}",
+                "{\"contentMediaType\":\"application/json\",\"allOf\":[{\"contentSchema\":{\"type\":\"number\"}}]}")
+                .map(schema -> Arguments.of(draft, schema)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("withoutSiblingMediaType")
+    void contentSchemaRequiresMediaTypeInSameSchemaObject(SpecificationVersion draft, String data) {
+        Schema schema = SchemaRegistry.withDefaultDialect(draft).getSchema(data);
+        Result result = validate(schema, "\"42\"");
+        assertTrue(result.getErrors().isEmpty());
+        assertFalse(contentAnnotations(result).containsKey("contentSchema"));
+    }
+
+    private static Stream<Arguments> booleanSchemas() {
+        return modernDrafts().flatMap(draft -> Stream.of(true, false)
+                .map(value -> Arguments.of(draft, value)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("booleanSchemas")
+    void booleanContentSchemasArePreserved(SpecificationVersion draft, boolean value) {
+        Schema schema = SchemaRegistry.withDefaultDialect(draft).getSchema(
+                "{\"contentMediaType\":\"application/json\",\"contentSchema\":" + value + "}");
+        Result result = validate(schema, "\"42\"");
+        assertTrue(result.getErrors().isEmpty());
+        assertEquals(MAPPER.readTree(Boolean.toString(value)),
+                MAPPER.valueToTree(contentAnnotations(result).get("contentSchema")));
+
+        JsonNode output = MAPPER.valueToTree(schema.validate("\"42\"", InputFormat.JSON, OutputFormat.LIST,
+                ContentVocabularyTest::enableAnnotations));
+        assertEquals(MAPPER.readTree(Boolean.toString(value)),
+                output.path("details").get(0).path("annotations").path("contentSchema"));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = SpecificationVersion.class, names = {"DRAFT_2019_09", "DRAFT_2020_12"})
+    void annotationFilterDoesNotRequireCollectingMediaType(SpecificationVersion draft) {
+        Schema schema = SchemaRegistry.withDefaultDialect(draft).getSchema(CONTENT_SCHEMA);
+        Result result = schema.validate(MAPPER.readTree("\"42\""), OutputFormat.RESULT,
+                context -> context.executionConfig(config -> config.annotationCollectionEnabled(true)
+                        .annotationCollectionFilter("contentSchema"::equals)));
+        assertTrue(result.getErrors().isEmpty());
+        assertEquals(Map.of("contentSchema", MAPPER.readTree("{\"type\":\"number\"}")),
+                contentAnnotations(result));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = SpecificationVersion.class, names = {"DRAFT_2019_09", "DRAFT_2020_12"})
+    void mixedInstanceLocationsDuringValidatingWalk(SpecificationVersion draft) {
+        Schema schema = SchemaRegistry.withDefaultDialect(draft).getSchema(
+                "{\"items\":" + CONTENT_SCHEMA + "}");
+        Result result = schema.walk(MAPPER.readTree("[\"42\",42,\"not base64!\",null]"), true,
+                ContentVocabularyTest::enableAnnotations);
+        assertTrue(result.getErrors().isEmpty());
+        List<String> locations = result.getExecutionContext().getAnnotations().asMap().values().stream()
+                .flatMap(List::stream).filter(a -> a.getKeyword().startsWith("content"))
+                .map(a -> a.getInstanceLocation().toString()).sorted().toList();
+        assertEquals(List.of("/0", "/0", "/0", "/2", "/2", "/2"), locations);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = SpecificationVersion.class, names = {"DRAFT_2019_09", "DRAFT_2020_12"})
+    void disabledAnnotationCollectionDoesNotValidateContent(SpecificationVersion draft) {
+        Schema schema = SchemaRegistry.withDefaultDialect(draft).getSchema(CONTENT_SCHEMA);
+        Result result = schema.validate(MAPPER.readTree("\"not base64!\""), OutputFormat.RESULT,
+                context -> context.executionConfig(config -> config.annotationCollectionEnabled(false)));
+        assertTrue(result.getErrors().isEmpty());
+        assertTrue(contentAnnotations(result).isEmpty());
+    }
+
+    @Test
+    void draft7ContentValidationIsUnchanged() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7).getSchema(
+                "{\"contentEncoding\":\"base64\",\"contentMediaType\":\"application/json\"}");
+        assertFalse(validate(schema, "\"not base64!\"").getErrors().isEmpty());
+        assertFalse(validate(schema, "\"bm90IGpzb24=\"").getErrors().isEmpty());
+        assertTrue(validate(schema, "\"NDI=\"").getErrors().isEmpty());
+        assertTrue(contentAnnotations(validate(schema, "42")).isEmpty());
+    }
+
+    private static Result validate(Schema schema, String instance) {
+        return schema.validate(MAPPER.readTree(instance), OutputFormat.RESULT, ContentVocabularyTest::enableAnnotations);
+    }
+
+    private static void enableAnnotations(ExecutionContext context) {
+        context.executionConfig(config -> config.annotationCollectionEnabled(true).annotationCollectionFilter(k -> true));
+    }
+
+    private static Map<String, Object> contentAnnotations(Result result) {
+        Map<String, Object> annotations = new LinkedHashMap<>();
+        for (List<Annotation> entries : result.getExecutionContext().getAnnotations().asMap().values()) {
+            for (Annotation annotation : entries) {
+                if (annotation.isValid() && annotation.getKeyword().startsWith("content")) {
+                    assertFalse(annotations.containsKey(annotation.getKeyword()));
+                    annotations.put(annotation.getKeyword(), annotation.getValue());
+                }
+            }
+        }
+        return annotations;
+    }
+}
