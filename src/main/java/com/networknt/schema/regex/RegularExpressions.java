@@ -97,49 +97,78 @@ public class RegularExpressions {
         return result.toString();
     }
     
+    /**
+     * The long names of the general categories. These are the only values that are
+     * replaced in the {@code gc=Value} and {@code General_Category=Value} forms.
+     */
+    private static final Map<String, String> GENERAL_CATEGORIES;
+
+    /**
+     * The properties that are replaced when they are used on their own: the general
+     * categories and the binary properties.
+     */
     private static final Map<String, String> LONGFORM_CHARACTER_PROPERTIES;
     
     static {
-        LONGFORM_CHARACTER_PROPERTIES = new HashMap<>();
-        LONGFORM_CHARACTER_PROPERTIES.put("Letter", "L");
-        LONGFORM_CHARACTER_PROPERTIES.put("Lowercase_Letter", "Ll");
-        LONGFORM_CHARACTER_PROPERTIES.put("Uppercase_Letter", "Lu");
-        LONGFORM_CHARACTER_PROPERTIES.put("Titlecase_Letter", "Lt");
-        LONGFORM_CHARACTER_PROPERTIES.put("Cased_Letter", "LC");
-        LONGFORM_CHARACTER_PROPERTIES.put("Modifier_Letter", "Lm");
-        LONGFORM_CHARACTER_PROPERTIES.put("Other_Letter", "Lo");
-        LONGFORM_CHARACTER_PROPERTIES.put("Mark", "M");
-        LONGFORM_CHARACTER_PROPERTIES.put("Non_Spacing_Mark", "Mn");
-        LONGFORM_CHARACTER_PROPERTIES.put("Spacing_Combining_Mark", "Mc");
-        LONGFORM_CHARACTER_PROPERTIES.put("Enclosing_Mark", "Me");
-        LONGFORM_CHARACTER_PROPERTIES.put("Separator", "Z");
-        LONGFORM_CHARACTER_PROPERTIES.put("Space_Separator", "Zs");
-        LONGFORM_CHARACTER_PROPERTIES.put("Line_Separator", "Zl");
-        LONGFORM_CHARACTER_PROPERTIES.put("Paragraph_Separator", "Zp");
-        LONGFORM_CHARACTER_PROPERTIES.put("Symbol", "S");
-        LONGFORM_CHARACTER_PROPERTIES.put("Math_Symbol", "Sm");
-        LONGFORM_CHARACTER_PROPERTIES.put("Currency_Symbol", "Sc");
-        LONGFORM_CHARACTER_PROPERTIES.put("Modifier_Symbol", "Sk");
-        LONGFORM_CHARACTER_PROPERTIES.put("Other_Symbol", "So");
-        LONGFORM_CHARACTER_PROPERTIES.put("Number", "N");
-        LONGFORM_CHARACTER_PROPERTIES.put("Decimal_Digit_Number", "Nd");
-        LONGFORM_CHARACTER_PROPERTIES.put("Letter_Number", "Nl");
-        LONGFORM_CHARACTER_PROPERTIES.put("Other_Number", "No");
-        LONGFORM_CHARACTER_PROPERTIES.put("Punctuation", "P");
-        LONGFORM_CHARACTER_PROPERTIES.put("Dash_Punctuation", "Pd");
-        LONGFORM_CHARACTER_PROPERTIES.put("Open_Punctuation", "Ps");
-        LONGFORM_CHARACTER_PROPERTIES.put("Close_Punctuation", "Pe");
-        LONGFORM_CHARACTER_PROPERTIES.put("Initial_Punctuation", "Pi");
-        LONGFORM_CHARACTER_PROPERTIES.put("Final_Punctuation", "Pf");
-        LONGFORM_CHARACTER_PROPERTIES.put("Connector_Punctuation", "Pc");
-        LONGFORM_CHARACTER_PROPERTIES.put("Other_Punctuation", "Po");
-        LONGFORM_CHARACTER_PROPERTIES.put("Other", "C");
-        LONGFORM_CHARACTER_PROPERTIES.put("Control", "Cc");
-        LONGFORM_CHARACTER_PROPERTIES.put("Format", "Cf");
-        LONGFORM_CHARACTER_PROPERTIES.put("Private_Use", "Co");
-        LONGFORM_CHARACTER_PROPERTIES.put("Surrogate", "Cs");
-        LONGFORM_CHARACTER_PROPERTIES.put("Unassigned", "Cn");
-        LONGFORM_CHARACTER_PROPERTIES.put("digit", "Nd");
+        GENERAL_CATEGORIES = new HashMap<>();
+        GENERAL_CATEGORIES.put("Letter", "L");
+        GENERAL_CATEGORIES.put("Lowercase_Letter", "Ll");
+        GENERAL_CATEGORIES.put("Uppercase_Letter", "Lu");
+        GENERAL_CATEGORIES.put("Titlecase_Letter", "Lt");
+        GENERAL_CATEGORIES.put("Cased_Letter", "LC");
+        GENERAL_CATEGORIES.put("Modifier_Letter", "Lm");
+        GENERAL_CATEGORIES.put("Other_Letter", "Lo");
+        GENERAL_CATEGORIES.put("Mark", "M");
+        GENERAL_CATEGORIES.put("Nonspacing_Mark", "Mn");
+        GENERAL_CATEGORIES.put("Spacing_Mark", "Mc");
+        GENERAL_CATEGORIES.put("Enclosing_Mark", "Me");
+        GENERAL_CATEGORIES.put("Separator", "Z");
+        GENERAL_CATEGORIES.put("Space_Separator", "Zs");
+        GENERAL_CATEGORIES.put("Line_Separator", "Zl");
+        GENERAL_CATEGORIES.put("Paragraph_Separator", "Zp");
+        GENERAL_CATEGORIES.put("Symbol", "S");
+        GENERAL_CATEGORIES.put("Math_Symbol", "Sm");
+        GENERAL_CATEGORIES.put("Currency_Symbol", "Sc");
+        GENERAL_CATEGORIES.put("Modifier_Symbol", "Sk");
+        GENERAL_CATEGORIES.put("Other_Symbol", "So");
+        GENERAL_CATEGORIES.put("Number", "N");
+        GENERAL_CATEGORIES.put("Decimal_Number", "Nd");
+        GENERAL_CATEGORIES.put("Letter_Number", "Nl");
+        GENERAL_CATEGORIES.put("Other_Number", "No");
+        GENERAL_CATEGORIES.put("Punctuation", "P");
+        GENERAL_CATEGORIES.put("Dash_Punctuation", "Pd");
+        GENERAL_CATEGORIES.put("Open_Punctuation", "Ps");
+        GENERAL_CATEGORIES.put("Close_Punctuation", "Pe");
+        GENERAL_CATEGORIES.put("Initial_Punctuation", "Pi");
+        GENERAL_CATEGORIES.put("Final_Punctuation", "Pf");
+        GENERAL_CATEGORIES.put("Connector_Punctuation", "Pc");
+        GENERAL_CATEGORIES.put("Other_Punctuation", "Po");
+        GENERAL_CATEGORIES.put("Other", "C");
+        GENERAL_CATEGORIES.put("Control", "Cc");
+        GENERAL_CATEGORIES.put("Format", "Cf");
+        GENERAL_CATEGORIES.put("Private_Use", "Co");
+        GENERAL_CATEGORIES.put("Surrogate", "Cs");
+        GENERAL_CATEGORIES.put("Unassigned", "Cn");
+        GENERAL_CATEGORIES.put("digit", "Nd");
+        // Deprecated: not ECMA-262 names, kept so that schemas that already use them
+        // still load. Use Nonspacing_Mark, Spacing_Mark and Decimal_Number instead.
+        GENERAL_CATEGORIES.put("Non_Spacing_Mark", "Mn");
+        GENERAL_CATEGORIES.put("Spacing_Combining_Mark", "Mc");
+        GENERAL_CATEGORIES.put("Decimal_Digit_Number", "Nd");
+        GENERAL_CATEGORIES.put("Combining_Mark", "M");
+        GENERAL_CATEGORIES.put("punct", "P");
+        GENERAL_CATEGORIES.put("cntrl", "Cc");
+
+        LONGFORM_CHARACTER_PROPERTIES = new HashMap<>(GENERAL_CATEGORIES);
+        // Binary properties use the Is prefix in the JDK. Alpha must be replaced
+        // too, as in the JDK it is the POSIX class that only matches [a-zA-Z].
+        LONGFORM_CHARACTER_PROPERTIES.put("Alphabetic", "IsAlphabetic");
+        LONGFORM_CHARACTER_PROPERTIES.put("Alpha", "IsAlphabetic");
+        LONGFORM_CHARACTER_PROPERTIES.put("White_Space", "IsWhite_Space");
+        LONGFORM_CHARACTER_PROPERTIES.put("WSpace", "IsWhite_Space");
+        LONGFORM_CHARACTER_PROPERTIES.put("space", "IsWhite_Space");
+        LONGFORM_CHARACTER_PROPERTIES.put("Assigned", "IsAssigned");
+        LONGFORM_CHARACTER_PROPERTIES.put("Any", "all");
     }
 
     /**
@@ -191,7 +220,7 @@ public class RegularExpressions {
                     // Found valid \p{...} or \P{...} outside a literal block
                     result.append(regex, i, i + 3);
                     String characterClass = regex.substring(i + 3, end);
-                    String replacement = replacements.get(characterClass);
+                    String replacement = replaceCharacterProperty(characterClass, replacements);
                     if (replacement == null) {
                         result.append(characterClass);
                     } else {
@@ -219,6 +248,33 @@ public class RegularExpressions {
             result.append(ch);
         }
         return result.toString();
+    }
+
+    /**
+     * Looks up the replacement of a character property. For the
+     * {@code General_Category=Value} and {@code gc=Value} forms only the value is
+     * replaced, and only if it is the long name of a general category.
+     *
+     * @param property     the character property without the braces
+     * @param replacements the replacements
+     * @return the replacement or null if there is none
+     */
+    private static String replaceCharacterProperty(String property, Map<String, String> replacements) {
+        String replacement = replacements.get(property);
+        if (replacement != null) {
+            return replacement;
+        }
+        int equals = property.indexOf('=');
+        if (equals != -1) {
+            String name = property.substring(0, equals);
+            if ("gc".equals(name) || "General_Category".equals(name)) {
+                String value = property.substring(equals + 1);
+                if (GENERAL_CATEGORIES.containsKey(value) && replacements.containsKey(value)) {
+                    return name + "=" + replacements.get(value);
+                }
+            }
+        }
+        return null;
     }
 
     private static int findClosingBrace(String regex, int start) {

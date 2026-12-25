@@ -56,6 +56,10 @@ public class RegularExpressionsTest {
 
     enum CharacterClassInput {
         LETTER("abc\\p{Letter}abc", "abc\\p{L}abc"),
+        GENERAL_CATEGORY_SHORT_NAME("abc\\p{gc=Letter}abc", "abc\\p{gc=L}abc"),
+        GENERAL_CATEGORY_LONG_NAME("abc\\p{General_Category=Letter}abc", "abc\\p{General_Category=L}abc"),
+        GENERAL_CATEGORY_SHORT_VALUE("abc\\p{gc=L}abc", "abc\\p{gc=L}abc"),
+        OTHER_PROPERTY_NAME("abc\\p{Script=Letter}abc", "abc\\p{Script=Letter}abc"),
         NO_BRACE("abc\\p{Letterabc", "abc\\p{Letterabc"),
         NEGATED("abc\\P{Letter}abc", "abc\\P{L}abc"),
         IN_CHARACTER_CLASS("[\\p{Letter}\\d]", "[\\p{L}\\d]"),
@@ -78,5 +82,29 @@ public class RegularExpressionsTest {
     void characterClass(CharacterClassInput input) {
         String result = RegularExpressions.replaceCharacterProperties(input.regex, CHARACTER_CLASSES);
         assertEquals(input.result, result);
+    }
+
+    enum GeneralCategoryValueInput {
+        ANY("\\p{gc=Any}"),
+        ANY_LONG_NAME("\\p{General_Category=Any}"),
+        ALPHA("\\p{gc=Alpha}"),
+        ALPHA_LONG_NAME("\\p{General_Category=Alpha}"),
+        NEGATED_ANY("\\P{gc=Any}"),
+        ;
+
+        String regex;
+
+        GeneralCategoryValueInput(String regex) {
+            this.regex = regex;
+        }
+    }
+
+    /**
+     * A binary property is not a value of General_Category, so it is left unchanged.
+     */
+    @ParameterizedTest
+    @EnumSource(GeneralCategoryValueInput.class)
+    void binaryPropertyIsNotReplacedAsGeneralCategory(GeneralCategoryValueInput input) {
+        assertEquals(input.regex, RegularExpressions.replaceLongformCharacterProperties(input.regex));
     }
 }
