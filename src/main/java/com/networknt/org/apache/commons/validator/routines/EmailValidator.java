@@ -37,7 +37,8 @@ public class EmailValidator implements Serializable {
     private static final long serialVersionUID = 1705927040799295880L;
 
     private static final String SPECIAL_CHARS = "\\p{Cntrl}\\(\\)<>@,;:'\\\\\\\"\\.\\[\\]";
-    private static final String VALID_CHARS = "(\\\\.)|[^\\s" + SPECIAL_CHARS + "]";
+    // RFC 5321 section 4.1.2 permits quoted pairs only in quoted strings.
+    private static final String VALID_CHARS = "[^\\s" + SPECIAL_CHARS + "]";
     private static final String QUOTED_USER = "(\"(\\\\\"|[^\"])*\")";
     private static final String WORD = "((" + VALID_CHARS + "|')+|" + QUOTED_USER + ")";
 
@@ -203,6 +204,10 @@ public class EmailValidator implements Serializable {
             final InetAddressValidator inetAddressValidator =
                     InetAddressValidator.getInstance();
             return inetAddressValidator.isValid(ipDomainMatcher.group(1));
+        }
+        // A domain that looks like an IPv4 address is also permitted without brackets.
+        if (InetAddressValidator.getInstance().isValidInet4Address(domain)) {
+            return true;
         }
         // Domain is symbolic name
         if (allowTld) {
