@@ -1189,17 +1189,28 @@ public class Schema implements Validator {
      */
     public <T> T validate(ExecutionContext executionContext, JsonNode node, OutputFormat<T> format,
             ExecutionContextCustomizer executionCustomizer) {
-        format.customize(executionContext, this.schemaContext);
-        if (executionCustomizer != null) {
-            executionCustomizer.customize(executionContext, this.schemaContext);
+        // A nested formatted result owns its diagnostics, including the fail-fast singleton.
+        List<Error> callerErrors = executionContext.evaluationSchema.isEmpty() ? null : executionContext.getErrors();
+        if (callerErrors != null) {
+            executionContext.setErrors(new ArrayList<>());
         }
         try {
-            validate(executionContext, node);
-        } catch (FailFastAssertionException e) {
-            executionContext.setErrors(e.getErrors());
+            format.customize(executionContext, this.schemaContext);
+            if (executionCustomizer != null) {
+                executionCustomizer.customize(executionContext, this.schemaContext);
+            }
+            try {
+                validate(executionContext, node);
+            } catch (FailFastAssertionException e) {
+                executionContext.setErrors(e.getErrors());
+            }
+            executionContext.checkEvaluationAborted();
+            return format.format(this, executionContext, this.schemaContext);
+        } finally {
+            if (callerErrors != null) {
+                executionContext.setErrors(callerErrors);
+            }
         }
-        executionContext.checkEvaluationAborted();
-        return format.format(this, executionContext, this.schemaContext);
     }
 
     /**
@@ -1622,6 +1633,11 @@ public class Schema implements Validator {
                             executionContext.evaluationSchemaPath.removeLast();
                         }
                     }
+                } catch (RuntimeException | java.lang.Error failure) {
+                    // A failing keyword may have left its temporary list installed.
+                    // Restore the walk's list before postWalk without masking the original failure.
+                    executionContext.setErrors(keywordErrors);
+                    throw failure;
                 } finally {
                     // Call all the post-walk listeners.
                     try {
