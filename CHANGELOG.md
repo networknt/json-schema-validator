@@ -60,6 +60,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
   - `Alphabetic`, `White_Space`, `WSpace`, `space`, `Assigned` and `Any`.
   - `Lowercase`, `Uppercase`, `Ideographic`, `Ideo`, `Join_Control`, `Join_C`, `Noncharacter_Code_Point`, `NChar`, `ASCII_Hex_Digit` and `AHex`. [#1441](https://github.com/networknt/json-schema-validator/issues/1441)
   - `Non_Spacing_Mark`, `Spacing_Combining_Mark` and `Decimal_Digit_Number` are not ECMA-262 names. They still work on their own but are deprecated: use `Nonspacing_Mark`, `Spacing_Mark` and `Decimal_Number` instead.
+- `items` with an array of schemas (draft 2019-09 and earlier) no longer throws a `NullPointerException` in `walk` when annotations are collected, for example because of `unevaluatedItems`, and the instance has no value at its location, such as an optional property that is missing.
 
 ### Security
 

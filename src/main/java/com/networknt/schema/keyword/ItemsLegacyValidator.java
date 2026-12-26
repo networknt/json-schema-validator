@@ -225,7 +225,7 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
                                 .keyword(getKeyword()).value(true).build());
             } else if (this.tupleSchema != null) {
                 // Tuples
-                int items = node.isArray() ? node.size() : 1;
+                int items = node != null && node.isArray() ? node.size() : 1;
                 int schemas = this.tupleSchema.size();
                 if (items > schemas) {
                     // More items than schemas so the keyword only applied to the number of schemas

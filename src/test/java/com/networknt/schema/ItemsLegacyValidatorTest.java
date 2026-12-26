@@ -355,4 +355,26 @@ class ItemsLegacyValidatorTest {
         assertEquals("additionalItems", items.get(3).getKeyword());
         assertEquals("additional", items.get(3).getInstanceNode().asString());
     }
+
+    /**
+     * Walking with validation passes a null node for an optional property that is missing. The
+     * annotation that unevaluatedItems needs must not read the size of that node.
+     */
+    @Test
+    void walkTupleItemsOfMissingOptionalProperty() {
+        String schemaData = "{\n"
+                + "  \"$schema\": \"https://json-schema.org/draft/2019-09/schema\",\n"
+                + "  \"type\": \"object\",\n"
+                + "  \"properties\": {\n"
+                + "    \"list\": {\n"
+                + "      \"items\": [{ \"type\": \"string\" }],\n"
+                + "      \"unevaluatedItems\": false\n"
+                + "    }\n"
+                + "  }\n"
+                + "}";
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2019_09).getSchema(schemaData);
+        assertTrue(schema.validate("{}", InputFormat.JSON).isEmpty());
+        assertTrue(schema.walk("{}", InputFormat.JSON, true).getErrors().isEmpty());
+        assertEquals(1, schema.walk("{\"list\":[\"a\",\"b\"]}", InputFormat.JSON, true).getErrors().size());
+    }
 }
