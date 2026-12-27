@@ -160,6 +160,107 @@ class AbsoluteIriTest {
     }
 
     @Test
+    void networkPath() {
+        AbsoluteIri iri = new AbsoluteIri("https://www.example.org/foo/bar.json");
+        assertEquals("https://www.example.com/test.json", iri.resolve("//www.example.com/test.json").toString());
+        assertEquals("https://b.com", iri.resolve("//b.com").toString());
+    }
+
+    @Test
+    void preserveDotSegmentsForSchemaLookup() {
+        AbsoluteIri iri = AbsoluteIri.of("https://a.com/x.json");
+        assertEquals("https://b.com/a/../c.json", iri.resolve("//b.com/a/../c.json").toString());
+        assertEquals("https://a.com/a/./c.json", iri.resolve("/a/./c.json").toString());
+        assertEquals("https://a.com/a/../c.json", iri.resolve("https://a.com/a/../c.json").toString());
+        assertEquals("classpath://schema/../common/a.json", iri.resolve("classpath://schema/../common/a.json").toString());
+    }
+
+    @Test
+    void relativePathWithEmptyAuthority() {
+        assertEquals("///child.json", AbsoluteIri.resolve("///main.json", "child.json"));
+        assertEquals("file:///child.json", AbsoluteIri.resolve("file:///main.json", "child.json"));
+        assertEquals("///child.json", AbsoluteIri.resolve("///main.json", "../../child.json"));
+    }
+
+    @Test
+    void networkPathRelativeBaseWithColon() {
+        AbsoluteIri iri = new AbsoluteIri("dir/a:b.json");
+        assertEquals("//b.com/x.json", iri.resolve("//b.com/x.json").toString());
+    }
+
+    @Test
+    void networkPathClasspathBase() {
+        AbsoluteIri iri = new AbsoluteIri("classpath:schema/main.json");
+        assertEquals("classpath://other/x.json", iri.resolve("//other/x.json").toString());
+    }
+
+    @Test
+    void networkPathUrnBase() {
+        AbsoluteIri iri = new AbsoluteIri("urn:example:main");
+        assertEquals("urn://other/x.json", iri.resolve("//other/x.json").toString());
+    }
+
+    @Test
+    void networkPathSchemelessBase() {
+        AbsoluteIri iri = new AbsoluteIri("schema/main.json");
+        assertEquals("//other/x.json", iri.resolve("//other/x.json").toString());
+    }
+
+    @Test
+    void networkPathSchemelessBaseKeepsAuthority() {
+        AbsoluteIri iri = AbsoluteIri.of("schema/main.json").resolve("//other/x.json");
+        assertEquals("//other/x.json", iri.toString());
+        assertEquals("//other/y.json", iri.resolve("/y.json").toString());
+        assertEquals("//other/y.json", iri.resolve("../../y.json").toString());
+        assertEquals("//other/y.json", iri.resolve("y.json").toString());
+        assertEquals("//other", AbsoluteIri.of("//other").getSchemeAuthority());
+    }
+
+    @Test
+    void absoluteOpaqueKeepsDotSegments() {
+        AbsoluteIri iri = new AbsoluteIri("https://a.com/x.json");
+        assertEquals("classpath:a/../c.json", iri.resolve("classpath:a/../c.json").toString());
+        assertEquals("urn:example:a/../c", iri.resolve("urn:example:a/../c").toString());
+    }
+
+    @Test
+    void networkPathAuthorityEndsAtQueryOrFragment() {
+        AbsoluteIri iri = new AbsoluteIri("https://a.com/x.json");
+        assertEquals("https://b.com?file=/a/../c.json", iri.resolve("//b.com?file=/a/../c.json").toString());
+        assertEquals("https://b.com#/a/../x", iri.resolve("//b.com#/a/../x").toString());
+    }
+
+    @Test
+    void rootPathAuthorityEndsAtQuery() {
+        AbsoluteIri iri = new AbsoluteIri("https://b.com?file=/a/../c.json");
+        assertEquals("https://b.com/y.json", iri.resolve("/y.json").toString());
+    }
+
+    @Test
+    void schemeStopsAtPathQueryOrFragment() {
+        assertEquals("", AbsoluteIri.of("dir/a:b.json").getScheme());
+        assertEquals("", AbsoluteIri.of("dir?q=a:b").getScheme());
+        assertEquals("", AbsoluteIri.of("dir#a:b").getScheme());
+        assertEquals("", AbsoluteIri.of(":abc").getScheme());
+        assertEquals("svn+ssh", AbsoluteIri.of("svn+ssh://host/repo").getScheme());
+    }
+
+    @Test
+    void wrappedSchemeKeepsAuthority() {
+        AbsoluteIri iri = AbsoluteIri.of("custom:https://host/a/main.json");
+        assertEquals("custom:https://host/b.json", iri.resolve("/b.json").toString());
+        assertEquals("custom:https://host/b.json", iri.resolve("../../b.json").toString());
+        assertEquals("custom://other/b.json", iri.resolve("//other/b.json").toString());
+    }
+
+    @Test
+    void customScheme() {
+        AbsoluteIri iri = AbsoluteIri.of("my_app://host/x.json");
+        assertEquals("my_app", iri.getScheme());
+        assertEquals("my_app://other/y.json", iri.resolve("//other/y.json").toString());
+    }
+
+    @Test
     void schemeClasspath() {
         assertEquals("classpath", AbsoluteIri.of("classpath:resource/test.json").getScheme());
     }
