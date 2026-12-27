@@ -52,24 +52,6 @@ public class PatternValidator extends BaseKeywordValidator {
         }
     }
 
-    private boolean matches(ExecutionContext executionContext, String value, NodePath instanceLocation) {
-        try {
-            return executionContext.matchesRegex(this.compiledPattern, value, this.schemaLocation,
-                    instanceLocation);
-        } catch (StackOverflowError e) {
-            // matchesRegex already converts the overflow into the limit abort
-            // when a regex budget is configured; reaching here means no budget,
-            // so fail closed as in #1419 rather than letting the overflow
-            // escape or reading it as a non-match. Catching only around the
-            // match keeps an overflow elsewhere (e.g. in addError()) visible.
-            logger.warn("Pattern '{}' could not be evaluated for a value of length {}: stack overflow",
-                    this.pattern, value.length());
-            throw new SchemaException("Pattern '" + this.pattern
-                    + "' could not be evaluated for a value of length " + value.length()
-                    + ": stack overflow during regular expression matching");
-        }
-    }
-
     @Override
     public void validate(ExecutionContext executionContext, JsonNode node, JsonNode rootNode, NodePath instanceLocation) {
         
@@ -80,7 +62,8 @@ public class PatternValidator extends BaseKeywordValidator {
         }
 
         try {
-            if (!matches(executionContext, node.asString(), instanceLocation)) {
+            if (!executionContext.matchesRegex(this.compiledPattern, this.pattern, node.asString(),
+                    this.schemaLocation, instanceLocation)) {
                 executionContext.addError(error().instanceNode(node).instanceLocation(instanceLocation)
                         .evaluationPath(executionContext.getEvaluationPath()).locale(executionContext.getExecutionConfig().getLocale())
                         .arguments(this.pattern).build());
