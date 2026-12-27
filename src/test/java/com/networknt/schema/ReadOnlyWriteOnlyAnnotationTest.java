@@ -19,7 +19,6 @@ package com.networknt.schema;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -185,7 +184,7 @@ class ReadOnlyWriteOnlyAnnotationTest {
     }
 
     @Test
-    void failFastWalkDropsEnclosingAnnotationsBeforeRethrowing() {
+    void failFastWalkDropsEnclosingAnnotationsAndReturnsFirstError() {
         Schema schema = schema(SpecificationVersion.DRAFT_2020_12,
                 "{\"writeOnly\":true,\"allOf\":[{\"minLength\":5}]}");
         ExecutionContext context = schema.createExecutionContext();
@@ -193,8 +192,10 @@ class ReadOnlyWriteOnlyAnnotationTest {
             AnnotationCapture.collectEverything(builder);
             builder.failFast(true);
         });
-        assertThrows(FailFastAssertionException.class,
-                () -> schema.walk(context, "\"x\"", InputFormat.JSON, OutputFormat.LIST, true));
+        OutputUnit output = schema.walk(context, "\"x\"", InputFormat.JSON, OutputFormat.LIST, true);
+        assertFalse(output.isValid());
+        assertTrue(unitAt(output, "/allOf/0", "").getErrors().containsKey("minLength"));
+        assertEquals(Boolean.TRUE, unitAt(output, "", "").getDroppedAnnotations().get(WRITE_ONLY));
         Annotation annotation = context.getAnnotations().asMap().get(ROOT).get(0);
         assertEquals(WRITE_ONLY, annotation.getKeyword());
         assertFalse(annotation.isValid());
