@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import tools.jackson.databind.JsonNode;
+import com.networknt.schema.ExecutionConfig;
 import com.networknt.schema.ExecutionContext;
 import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaLocation;
@@ -21,10 +22,15 @@ public class WriteOnlyValidator extends BaseKeywordValidator {
         logger.debug("Loaded WriteOnlyValidator for property {} as {}", parentSchema, "write mode");
     }
 
+    boolean isRestricted(ExecutionConfig config) {
+        return Boolean.TRUE.equals(config.getWriteOnly())
+                && (!getSchemaNode().isBoolean() || getSchemaNode().booleanValue());
+    }
+
     @Override
     public void validate(ExecutionContext executionContext, JsonNode node, JsonNode rootNode, NodePath instanceLocation) {
         
-        if (Boolean.TRUE.equals(executionContext.getExecutionConfig().getWriteOnly())) {
+        if (isRestricted(executionContext.getExecutionConfig())) {
             executionContext.addError(error().instanceNode(node).instanceLocation(instanceLocation)
                     .evaluationPath(executionContext.getEvaluationPath()).locale(executionContext.getExecutionConfig().getLocale())
                     .build());
