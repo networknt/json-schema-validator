@@ -8,6 +8,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Breaking changes
 
+- With fail-fast enabled, a validating `walk` now returns the first validation error instead of throwing `FailFastAssertionException`. If you relied on catching that exception, check `result.getErrors().isEmpty()` before accepting the input. A nonempty list means validation failed. [#1388](https://github.com/networknt/json-schema-validator/pull/1388)
 - `email` now rejects non-ASCII characters in local parts and domains, including quoted pairs, following the JSON Schema Test Suite. Use `idn-email` for internationalized addresses.
 - `JSON_PATH` instance and evaluation locations now escape literal backslashes and control characters in quoted names. For example, a key containing a backslash followed by b now appears as `$['a\\b']` instead of `$['a\b']`. Regenerate stored paths where possible because an old backslash sequence can be interpreted as an escape, and raw control characters are rejected. Unpaired surrogates appear as Unicode escapes in diagnostics and remain invalid for conversion. Converting a JSONPath now uses the same visible control escapes as `JSON_POINTER` and rejects selectors that cannot identify one location. See [#1406](https://github.com/networknt/json-schema-validator/issues/1406).
 - `idn-hostname` rejects a trailing label separator, such as `example.`, `example。` or `a..`. Released versions up to 3.0.9 accepted any number of them, so a fully-qualified name written with the root dot, such as `example.`, now fails; strip the trailing dot before validating such input. This follows the JSON-Schema-Test-Suite and matches `hostname`, which already rejects a trailing dot.
@@ -30,7 +31,6 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Changed
 
-- With fail-fast enabled, a validating `walk` now returns the first error like `validate` instead of throwing `FailFastAssertionException`. [#1388](https://github.com/networknt/json-schema-validator/pull/1388)
 - With fail-fast enabled, `validate` and validating walks now stop at the first applicable error for the following keywords.
   - `unevaluatedProperties` stops at the first failing property. Previously it could report several errors or lose the first error when a later keyword failed.
   - A failing `anyOf` returns only the first branch error. If a discriminator selects a failing branch, it returns that branch's first error.
