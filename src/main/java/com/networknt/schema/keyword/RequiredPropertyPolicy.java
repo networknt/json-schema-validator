@@ -10,6 +10,7 @@ import java.util.function.Predicate;
 import com.networknt.schema.ExecutionConfig;
 import com.networknt.schema.ExecutionContext;
 import com.networknt.schema.Schema;
+import com.networknt.schema.SchemaException;
 
 /** Determines whether an active execution policy forbids a missing property. */
 final class RequiredPropertyPolicy {
@@ -21,10 +22,14 @@ final class RequiredPropertyPolicy {
         if (!Boolean.TRUE.equals(config.getReadOnly()) && !Boolean.TRUE.equals(config.getWriteOnly())) {
             return false;
         }
-        return anyMatch(objectSchema(context, schema), validator -> {
+        return anyMatch(objectSchemas(context, schema), validator -> {
             if (validator instanceof PropertiesValidator) {
                 Schema property = ((PropertiesValidator) validator).getSchemas().get(name);
-                return property != null && anyMatch(property, keyword -> isRestricted(keyword, config));
+                if (property != null) {
+                    ArrayDeque<Schema> pending = new ArrayDeque<>();
+                    pending.add(property);
+                    return anyMatch(pending, keyword -> isRestricted(keyword, config));
+                }
             }
             return false;
         });
@@ -35,31 +40,41 @@ final class RequiredPropertyPolicy {
                 || (validator instanceof WriteOnlyValidator && ((WriteOnlyValidator) validator).isRestricted(config));
     }
 
-    // Follow the actual evaluation path, not lexical parents of a shared $ref target.
-    // Stop before moving to another instance or an alternative/conditional branch.
-    private static Schema objectSchema(ExecutionContext context, Schema schema) {
+    // Include each active branch and its enclosing object schemas. Following only
+    // the outermost schema would lose restrictions declared inside a selected branch.
+    private static ArrayDeque<Schema> objectSchemas(ExecutionContext context, Schema current) {
+        ArrayDeque<Schema> pending = new ArrayDeque<>();
+        pending.add(current);
         Iterator<Schema> schemas = context.getEvaluationSchema().descendingIterator();
         Iterator<Object> keywords = context.getEvaluationSchemaPath().descendingIterator();
         if (schemas.hasNext() && keywords.hasNext()) {
             schemas.next();
             keywords.next(); // The current required/dependency keyword.
             while (schemas.hasNext() && keywords.hasNext()) {
-                Object keyword = keywords.next();
-                if (!"allOf".equals(keyword) && !"$ref".equals(keyword)) {
+                Schema parent = schemas.next();
+                if (!appliesToSameObject(keywords.next(), parent, current)) {
                     break;
                 }
-                schema = schemas.next();
+                pending.add(parent);
+                current = parent;
             }
         }
-        return schema;
+        return pending;
     }
 
-    // Only unconditional applicators can establish a restriction without a property value.
-    // Use compiled validators so dialect rules (including ignored $ref siblings) still apply.
-    private static boolean anyMatch(Schema root, Predicate<KeywordValidator> matches) {
+    private static boolean appliesToSameObject(Object keyword, Schema parent, Schema child) {
+        // IfValidator evaluates all three schemas under "if". Inherit for then and
+        // else, but let the condition itself test actual presence, just like not.
+        if ("if".equals(keyword)) {
+            return parent.getSchemaNode().get("if") != child.getSchemaNode();
+        }
+        return "$ref".equals(keyword) || "allOf".equals(keyword) || "anyOf".equals(keyword)
+                || "oneOf".equals(keyword) || "dependentSchemas".equals(keyword) || "dependencies".equals(keyword);
+    }
+
+    // Descend only through unconditional applicators, never into sibling alternatives.
+    private static boolean anyMatch(ArrayDeque<Schema> pending, Predicate<KeywordValidator> matches) {
         Set<Schema> visited = Collections.newSetFromMap(new IdentityHashMap<>());
-        ArrayDeque<Schema> pending = new ArrayDeque<>();
-        pending.add(root);
         while (!pending.isEmpty()) {
             Schema schema = pending.removeFirst();
             if (!visited.add(schema)) {
@@ -72,7 +87,7 @@ final class RequiredPropertyPolicy {
                 if (validator instanceof AllOfValidator) {
                     pending.addAll(((AllOfValidator) validator).getSchemas());
                 } else if (validator instanceof RefValidator) {
-                    Schema target = ((RefValidator) validator).getSchemaRef().getSchema();
+                    Schema target = resolveForLookup((RefValidator) validator);
                     if (target != null) {
                         pending.add(target);
                     }
@@ -80,5 +95,18 @@ final class RequiredPropertyPolicy {
             }
         }
         return false;
+    }
+
+    private static Schema resolveForLookup(RefValidator ref) {
+        try {
+            return ref.getSchemaRef().getSchema();
+        } catch (SchemaException unavailable) {
+            // An unresolved reference cannot establish an exemption. Actual validation
+            // of a supplied property still reports the original resolution failure.
+            if (ref.getParentSchema().getSchemaContext().getSchemaRegistryConfig().isPreloadSchema()) {
+                throw unavailable;
+            }
+            return null;
+        }
     }
 }
