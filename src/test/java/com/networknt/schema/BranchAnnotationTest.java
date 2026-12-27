@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.stream.Collectors;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -71,6 +72,31 @@ class BranchAnnotationTest {
             assertTrue(titles.get(0).isValid());
             assertFalse(titles.get(1).isValid());
         }
+    }
+
+    @Test
+    void walkRejectsPropertiesEvaluatedOnlyByAFailedBranch() {
+        Schema schema = REGISTRY.getSchema("{\"anyOf\":[{\"properties\":{\"a\":{}},\"required\":[\"z\"]},"
+                + "{\"properties\":{\"b\":{}}}],\"unevaluatedProperties\":false}");
+        assertWalkMatchesValidation(schema, "{\"a\":1,\"b\":2}", "unevaluatedProperties");
+    }
+
+    @Test
+    void walkRejectsItemsEvaluatedOnlyByAFailedBranch() {
+        Schema schema = REGISTRY.getSchema("{\"anyOf\":[{\"items\":true,\"minItems\":3},{\"prefixItems\":[true]}],"
+                + "\"unevaluatedItems\":false}");
+        assertWalkMatchesValidation(schema, "[1,2]", "unevaluatedItems");
+    }
+
+    private static void assertWalkMatchesValidation(Schema schema, String input, String keyword) {
+        List<Error> validated = schema.validate(input, InputFormat.JSON);
+        List<Error> walked = schema.walk(input, InputFormat.JSON, true).getErrors();
+        assertEquals(1, validated.size());
+        assertEquals(keyword, validated.get(0).getKeyword());
+        assertEquals(1, walked.size());
+        assertEquals(keyword, walked.get(0).getKeyword());
+        assertEquals(validated.get(0).getInstanceLocation(), walked.get(0).getInstanceLocation());
+        assertEquals(validated.get(0).getMessage(), walked.get(0).getMessage());
     }
 
     private static OutputUnit evaluate(Schema schema, String input, boolean walk) {
