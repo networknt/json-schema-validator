@@ -48,22 +48,13 @@ public class NotValidator extends BaseKeywordValidator {
         
         
 
-        // Save flag as nested schema evaluation shouldn't trigger fail fast
-        boolean failFast = executionContext.isFailFast();
-        List<Error> existingErrors = executionContext.getErrors();
         List<Error> test = new ArrayList<>();
-        executionContext.setErrors(test);
-        try {
-            executionContext.setFailFast(false);
+        try (FailFastScope ignored = new FailFastScope(executionContext, test)) {
             if (!walk) {
                 this.schema.validate(executionContext, node, rootNode, instanceLocation);
             } else {
                 this.schema.walk(executionContext, node, rootNode, instanceLocation, true);
             }
-        } finally {
-            // Restore flag
-            executionContext.setFailFast(failFast);
-            executionContext.setErrors(existingErrors);
         }
         if (test.isEmpty()) {
             executionContext.addError(error().instanceNode(node).instanceLocation(instanceLocation)

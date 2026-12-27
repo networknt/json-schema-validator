@@ -107,7 +107,7 @@ assertEquals("link", propertyKeywords.get(2).getInstanceNode().get("name").asTex
 
 ### Applying Defaults
 
-In some use cases we may want to apply defaults while walking the schema. To accomplish this, create an `ApplyDefaultsStrategy` when creating a `WalkConfig`. The input object is changed in place, even if validation fails, or a fail-fast or some other exception is thrown.
+In some use cases we may want to apply defaults while walking the schema. To accomplish this, create an `ApplyDefaultsStrategy` when creating a `WalkConfig`. Nested walks and validations using the same execution context retain the caller’s evaluation path. A validating walk with fail-fast enabled returns the first validation error. Changes already made to the input object remain in place if validation fails or an exception interrupts the walk.
 
 Here is the order of operations in walker.
 
