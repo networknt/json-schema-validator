@@ -53,7 +53,8 @@ public class RequiredValidator extends BaseKeywordValidator implements KeywordVa
         for (String fieldName : fieldNames) {
             JsonNode propertyNode = node.get(fieldName);
 
-            if (propertyNode == null && !RequiredPropertyPolicy.excludes(executionContext, parentSchema, fieldName)) {
+            if (propertyNode == null && !directlyExcluded(executionContext, fieldName)
+                    && !RequiredPropertyPolicy.excludes(executionContext, parentSchema, fieldName)) {
                 /**
                  * Note that for the required validation the instanceLocation does not contain the missing property
                  * <p>
@@ -66,11 +67,18 @@ public class RequiredValidator extends BaseKeywordValidator implements KeywordVa
         }
     }
 
-    /**
-     * @deprecated Direct keyword lookup cannot account for references or composition.
-     * Retained for compatibility. Required validation uses the compiled property validators.
-     */
-    @Deprecated
+    // Preserve the original required exemption even when the dialect does not compile
+    // the keyword (Draft 4/6) or ignores it next to a reference (Draft 7/OpenAPI 3.0).
+    private boolean directlyExcluded(ExecutionContext context, String fieldName) {
+        return (Boolean.TRUE.equals(context.getExecutionConfig().getReadOnly()) && isTrue(fieldName, "readOnly"))
+                || (Boolean.TRUE.equals(context.getExecutionConfig().getWriteOnly()) && isTrue(fieldName, "writeOnly"));
+    }
+
+    private boolean isTrue(String fieldName, String keyword) {
+        JsonNode value = getFieldKeyword(fieldName, keyword);
+        return value != null && value.isBoolean() && value.booleanValue();
+    }
+
     protected JsonNode getFieldKeyword(String fieldName, String keyword) {
         JsonNode propertiesNode = this.parentSchema.getSchemaNode().get("properties");
         if (propertiesNode != null) {

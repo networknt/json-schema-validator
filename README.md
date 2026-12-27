@@ -587,10 +587,18 @@ The following is sample output from the Hierarchical format.
 | `locale`                      | The locale to use for generating messages in `Error`. Note that this value is copied from `SchemaRegistryConfig` for each execution.                                                                                            | `Locale.getDefault()` |
 | `failFast`                    | Whether to return failure immediately when an assertion is generated. Note that this value is copied from `SchemaRegistryConfig` for each execution but is automatically set to `true` for the Boolean and Flag output formats. | `false`               |
 | `formatAssertionsEnabled`     | The default is to generate format assertions from Draft 4 to Draft 7 and to only generate annotations from Draft 2019-09. Setting to `true` or `false` will override the default behavior.                                      | `null`                |
-| `readOnly` | When enabled, rejects supplied properties marked `readOnly: true` and permits their omission from `required`, `dependentRequired` and array-valued `dependencies`. The lookup follows `$ref` and `allOf` in the object and property schemas. | `null` |
-| `writeOnly` | When enabled, rejects supplied properties marked `writeOnly: true` and permits their omission from `required`, `dependentRequired` and array-valued `dependencies`. The lookup follows `$ref` and `allOf` in the object and property schemas. | `null` |
+| `readOnly` | When enabled, rejects supplied properties marked `readOnly: true` and permits their omission from `required`, `dependentRequired` and array-valued `dependencies`. | `null` |
+| `writeOnly` | When enabled, rejects supplied properties marked `writeOnly: true` and permits their omission from `required`, `dependentRequired` and array-valued `dependencies`. | `null` |
 | `maxEvaluationSteps`          | Maximum admitted schema-entry and keyword-dispatch steps per validation or walk execution. Zero means unlimited; negative values are rejected. See [Validation execution limits](doc/validation-execution-limits.md). | `0` |
 | `maxEvaluationDepth`          | Maximum simultaneously active schema evaluation frames, including the root, references, and schema wrappers. Zero means unlimited; negative values are rejected. | `0` |
+
+The read-only and write-only policies follow `$ref` and `allOf` on the object and its properties.
+Active alternatives, schema dependencies and selected `then` or `else` branches inherit restrictions from the same object.
+A restriction in another alternative does not apply. Conditions and `not` can still test actual property presence.
+
+For compatibility, `required` also honors direct property flags in Draft 4 and 6 and beside `$ref` in Draft 7 and OpenAPI 3.0.
+With `preloadSchema(false)`, checking a missing property can load a referenced schema. If resolution fails, that reference grants no exemption.
+When the property is supplied, normal reference errors still apply.
 
 ### Schema Registry Configuration
 

@@ -1,13 +1,18 @@
 package com.networknt.schema;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Collections;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+
+import com.networknt.schema.dialect.Dialects;
 
 class RequiredPropertyPolicyTest {
     private static final SchemaRegistry REGISTRY = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12);
@@ -105,6 +110,91 @@ class RequiredPropertyPolicyTest {
     void recursivePropertyLookupTerminates() {
         Schema schema = REGISTRY.getSchema("{\"required\":[\"id\"],\"properties\":{\"id\":{\"$ref\":\"#\"}}}");
         assertEquals(1, validate(schema, "{}", true, false).size());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "readOnly", "writeOnly" })
+    void requiredPreservesDirectExemptionsInOlderDialects(String policy) {
+        boolean read = "readOnly".equals(policy);
+        String direct = "{\"required\":[\"id\"],\"properties\":{\"id\":{\"" + policy + "\":true}}}";
+        for (SpecificationVersion version : new SpecificationVersion[] {
+                SpecificationVersion.DRAFT_4, SpecificationVersion.DRAFT_6 }) {
+            Schema schema = SchemaRegistry.withDefaultDialect(version).getSchema(direct);
+            assertTrue(validate(schema, "{}", read, !read).isEmpty(), version::toString);
+            assertEquals(1, validate(schema, "{}", !read, read).size());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "readOnly", "writeOnly" })
+    void requiredPreservesDirectExemptionsNextToReference(String policy) {
+        boolean read = "readOnly".equals(policy);
+        String data = "{\"definitions\":{\"Id\":{\"type\":\"integer\"}},\"required\":[\"id\"],"
+                + "\"properties\":{\"id\":{\"$ref\":\"#/definitions/Id\",\"" + policy + "\":true}}}";
+        for (SchemaRegistry registry : new SchemaRegistry[] { SchemaRegistry.withDialect(Dialects.getOpenApi30()),
+                SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7) }) {
+            Schema schema = registry.getSchema(data);
+            assertTrue(validate(schema, "{}", read, !read).isEmpty());
+            assertEquals(1, validate(schema, "{}", !read, read).size());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "\"anyOf\":[{\"required\":[\"id\"]},false]",
+            "\"oneOf\":[false,{\"required\":[\"id\"]}]",
+            "\"if\":true,\"then\":{\"required\":[\"id\"]}",
+            "\"if\":false,\"else\":{\"required\":[\"id\"]}",
+            "\"dependentSchemas\":{\"a\":{\"required\":[\"id\"]}}"
+    })
+    void activeBranchesInheritOuterPolicy(String branch) {
+        Schema schema = REGISTRY.getSchema("{\"properties\":{\"id\":{\"readOnly\":true}}," + branch + "}");
+        assertFalse(validate(schema, "{\"a\":1}", false, false).isEmpty());
+        assertTrue(validate(schema, "{\"a\":1}", true, false).isEmpty());
+        assertFalse(validate(schema, "{\"a\":1,\"id\":2}", true, false).isEmpty());
+    }
+
+    @Test
+    void branchRestrictionsStayLocalAndConditionsStillTestPresence() {
+        Schema local = REGISTRY.getSchema("{\"anyOf\":[{\"required\":[\"id\"],"
+                + "\"properties\":{\"id\":{\"writeOnly\":true}}},false]}");
+        assertTrue(validate(local, "{}", false, true).isEmpty());
+        Schema sibling = REGISTRY.getSchema("{\"anyOf\":[{\"required\":[\"id\"]},"
+                + "{\"properties\":{\"id\":{\"readOnly\":true}},\"required\":[\"other\"]}]}");
+        assertFalse(validate(sibling, "{}", true, false).isEmpty());
+        Schema condition = REGISTRY.getSchema("{\"properties\":{\"id\":{\"readOnly\":true}},"
+                + "\"if\":{\"required\":[\"id\"]},\"then\":false,\"not\":{\"required\":[\"id\"]}}");
+        assertTrue(validate(condition, "{}", true, false).isEmpty());
+    }
+
+    @Test
+    void unavailableLazyReferenceDoesNotExemptOrAbortMissingProperty() {
+        SchemaRegistry lazy = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
+                builder -> builder.schemaRegistryConfig(SchemaRegistryConfig.builder().preloadSchema(false).build()));
+        Schema schema = lazy.getSchema("{\"properties\":{\"id\":{\"$ref\":\"classpath:/missing-1439.json\"}},"
+                + "\"required\":[\"id\"]}");
+        List<Error> errors = validate(schema, "{}", true, false);
+        assertEquals(1, errors.size());
+        assertEquals("required", errors.get(0).getKeyword());
+        assertThrows(SchemaException.class, () -> validate(schema, "{\"id\":1}", true, false));
+    }
+
+    @Test
+    void draft7SchemaDependencyInheritsOuterPolicy() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7).getSchema(
+                "{\"properties\":{\"id\":{\"writeOnly\":true}},\"dependencies\":{\"a\":{\"required\":[\"id\"]}}}");
+        checkPolicy(schema, "writeOnly");
+    }
+
+    @Test
+    void availableLazyReferenceStillEstablishesAnExemption() {
+        SchemaRegistry lazy = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
+                builder -> builder.schemaRegistryConfig(SchemaRegistryConfig.builder().preloadSchema(false).build())
+                        .resourceLoaders(loaders -> loaders.resources(Collections.singletonMap(
+                                "https://example.org/Id", "{\"readOnly\":true}"))));
+        Schema schema = lazy.getSchema("{\"properties\":{\"id\":{\"$ref\":\"https://example.org/Id\"}},"
+                + "\"required\":[\"id\"]}");
+        checkPolicy(schema, "readOnly");
     }
 
     private static List<Error> validate(Schema schema, String data, boolean read, boolean write) {
