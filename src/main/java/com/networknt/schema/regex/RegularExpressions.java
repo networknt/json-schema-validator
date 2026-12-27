@@ -17,6 +17,8 @@ package com.networknt.schema.regex;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 /**
  * Utility methods for Regular Expressions.
@@ -109,6 +111,13 @@ public class RegularExpressions {
      */
     private static final Map<String, String> LONGFORM_CHARACTER_PROPERTIES;
     
+    // IsHex_Digit also matches decimal digits outside the ASCII and fullwidth ranges.
+    // A leading literal digit could complete a preceding octal or hexadecimal escape.
+    private static final String HEX_DIGITS = "\\x{30}-\\x{39}A-Fa-f\\uFF10-\\uFF19\\uFF21-\\uFF26\\uFF41-\\uFF46";
+    // Complement of HEX_DIGITS over all Unicode code points, including supplementary characters.
+    private static final String NON_HEX_DIGITS = "\\x{0}-\\x{2F}\\x{3A}-\\x{40}\\x{47}-\\x{60}\\x{67}-\\x{FF0F}"
+            + "\\x{FF1A}-\\x{FF20}\\x{FF27}-\\x{FF40}\\x{FF47}-\\x{10FFFF}";
+
     static {
         GENERAL_CATEGORIES = new HashMap<>();
         GENERAL_CATEGORIES.put("Letter", "L");
@@ -162,7 +171,6 @@ public class RegularExpressions {
         LONGFORM_CHARACTER_PROPERTIES.put("Decimal_Digit_Number", "Nd");
         // Binary properties use the Is prefix in the JDK. Alpha, Lower and Upper must
         // be replaced too, as in the JDK they are POSIX classes that only match ASCII.
-        // Hex_Digit is left out, as IsHex_Digit matches more characters than ECMA-262.
         LONGFORM_CHARACTER_PROPERTIES.put("Alphabetic", "IsAlphabetic");
         LONGFORM_CHARACTER_PROPERTIES.put("Alpha", "IsAlphabetic");
         LONGFORM_CHARACTER_PROPERTIES.put("Lowercase", "IsLowercase");
@@ -182,6 +190,35 @@ public class RegularExpressions {
         LONGFORM_CHARACTER_PROPERTIES.put("space", "IsWhite_Space");
         LONGFORM_CHARACTER_PROPERTIES.put("Assigned", "IsAssigned");
         LONGFORM_CHARACTER_PROPERTIES.put("Any", "all");
+        addEmojiProperty("Emoji", "Emoji");
+        addEmojiProperty("Emoji_Presentation", "EPres");
+        addEmojiProperty("Emoji_Modifier", "EMod");
+        addEmojiProperty("Emoji_Modifier_Base", "EBase");
+        addEmojiProperty("Emoji_Component", "EComp");
+        addEmojiProperty("Extended_Pictographic", "ExtPict");
+    }
+
+    private static void addEmojiProperty(String property, String alias) {
+        String jdkName = "Is" + property;
+        try {
+            Pattern.compile("\\p{" + jdkName + "}");
+            LONGFORM_CHARACTER_PROPERTIES.put(property, jdkName);
+            LONGFORM_CHARACTER_PROPERTIES.put(alias, jdkName);
+        } catch (PatternSyntaxException unsupported) {
+            // Leave the property unchanged if the runtime does not support it.
+        }
+    }
+
+    static void checkHexRangeSyntax(String regex) {
+        if (regex.indexOf('[') >= 0 && (regex.contains("-\\p{Hex") || regex.contains("-\\P{Hex"))) {
+            // The JDK treats a hyphen before a nested class as literal. Check syntax with
+            // a property before expanding Hex, so the JDK can distinguish [x-\p{Hex}]
+            // from valid forms such as [-\p{Hex}] and [a-z-\p{Hex}].
+            Map<String, String> syntaxProperties = new HashMap<>(LONGFORM_CHARACTER_PROPERTIES);
+            syntaxProperties.put("Hex", "XDigit");
+            syntaxProperties.put("Hex_Digit", "XDigit");
+            Pattern.compile(replaceCharacterProperties(regex, syntaxProperties));
+        }
     }
 
     /**
@@ -192,7 +229,7 @@ public class RegularExpressions {
      * @return the replacement
      */
     public static String replaceLongformCharacterProperties(String regex) {
-        return replaceCharacterProperties(regex, LONGFORM_CHARACTER_PROPERTIES);
+        return replaceCharacterProperties(regex, LONGFORM_CHARACTER_PROPERTIES, true);
     }
 
     /**
@@ -205,10 +242,16 @@ public class RegularExpressions {
      * @return the replacement
      */
     public static String replaceCharacterProperties(String regex, Map<String, String> replacements) {
+        return replaceCharacterProperties(regex, replacements, false);
+    }
+
+    private static String replaceCharacterProperties(String regex, Map<String, String> replacements,
+            boolean expandHex) {
         if (regex.indexOf("\\p{") == -1 && regex.indexOf("\\P{") == -1) {
             return regex;
         }
         StringBuilder result = new StringBuilder();
+        int classDepth = 0;
         boolean inLiteralSection = false; // This isn't supported by ECMA but by Java
         for (int i = 0; i < regex.length(); i++) {
             char ch = regex.charAt(i);
@@ -230,16 +273,14 @@ public class RegularExpressions {
                 int end = findClosingBrace(regex, i + 3);
 
                 if (end != -1) {
-                    // Found valid \p{...} or \P{...} outside a literal block
-                    result.append(regex, i, i + 3);
-                    String characterClass = regex.substring(i + 3, end);
-                    String replacement = replaceCharacterProperty(characterClass, replacements);
-                    if (replacement == null) {
-                        result.append(characterClass);
+                    String property = regex.substring(i + 3, end);
+                    char kind = regex.charAt(i + 1);
+                    if (expandHex && ("Hex".equals(property) || "Hex_Digit".equals(property))) {
+                        appendHex(result, kind == 'P', classDepth > 0);
                     } else {
-                        result.append(replacement);
+                        String replacement = replaceCharacterProperty(property, replacements);
+                        result.append(regex, i, i + 3).append(replacement == null ? property : replacement).append('}');
                     }
-                    result.append("}");
                     i = end; // Skip the entire \p{...} sequence
                     continue;
                 }
@@ -258,9 +299,23 @@ public class RegularExpressions {
                 }
                 continue;
             }
+            if (ch == '[') {
+                classDepth++;
+            } else if (ch == ']' && classDepth > 0) {
+                classDepth--;
+            }
             result.append(ch);
         }
         return result.toString();
+    }
+
+    private static void appendHex(StringBuilder result, boolean negated, boolean inCharacterClass) {
+        if (inCharacterClass) {
+            // On Java 8 an outer class negation does not apply to nested classes.
+            result.append(negated ? NON_HEX_DIGITS : HEX_DIGITS);
+        } else {
+            result.append(negated ? "[^" : "[").append(HEX_DIGITS).append(']');
+        }
     }
 
     /**
