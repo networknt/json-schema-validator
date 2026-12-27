@@ -41,6 +41,8 @@ public class ExecutionContext {
     private EvaluationAnnotations annotations = null;
 //    private InstanceResults instanceResults = null;
     private List<Error> errors = new ArrayList<>();
+    // The active schema's list, even while a keyword installs a temporary one.
+    List<Error> evaluationErrors;
 
     private final DiscriminatorMapping discriminatorMapping;
 

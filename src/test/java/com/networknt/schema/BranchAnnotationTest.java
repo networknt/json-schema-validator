@@ -75,6 +75,19 @@ class BranchAnnotationTest {
     }
 
     @Test
+    void failFastWalkReturnsFirstErrorAndDropsEnclosingAnnotation() {
+        Schema schema = REGISTRY.getSchema("{\"title\":\"root\",\"allOf\":[{\"minLength\":5}]}");
+        ExecutionContext context = schema.createExecutionContext();
+        context.executionConfig(config -> config.annotationCollectionEnabled(true)
+                .annotationCollectionFilter(k -> true).failFast(true));
+        OutputUnit output = evaluate(schema, context, "\"x\"", true);
+        assertFalse(output.isValid());
+        assertEquals(1, context.getErrors().size());
+        assertEquals("minLength", context.getErrors().get(0).getKeyword());
+        assertTitle(output, "", "", "root", false);
+    }
+
+    @Test
     void walkRejectsPropertiesEvaluatedOnlyByAFailedBranch() {
         Schema schema = REGISTRY.getSchema("{\"anyOf\":[{\"properties\":{\"a\":{}},\"required\":[\"z\"]},"
                 + "{\"properties\":{\"b\":{}}}],\"unevaluatedProperties\":false}");
