@@ -35,7 +35,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 ### Fixed
 
 - With the default JDK regular expression engine, `\p{Cased_Letter}`, and long general category names that are negated (`\P{Letter}`) or used inside a character class (`[\p{Letter}]`), work in `pattern` and `patternProperties`. In 2.0.8, a schema that used them failed to load. [#1410](https://github.com/networknt/json-schema-validator/issues/1410), [#1411](https://github.com/networknt/json-schema-validator/pull/1411)
-- With the default JDK regular expression engine, more ECMA-262 Unicode property names work in `pattern` and `patternProperties`; before, a schema that used them failed to load. `\p{Alpha}` is listed under Breaking changes. [#1410](https://github.com/networknt/json-schema-validator/issues/1410)
+- With the default JDK regular expression engine, more ECMA-262 Unicode property names work in `pattern` and `patternProperties`; before, a schema that used them failed to load. `\p{Alpha}`, `\p{Lower}` and `\p{Upper}` are listed under Breaking changes. [#1410](https://github.com/networknt/json-schema-validator/issues/1410)
   - The long general category names in the `gc=` and `General_Category=` forms, such as `\p{gc=Letter}`.
   - `Nonspacing_Mark`, `Spacing_Mark`, `Decimal_Number`, `Combining_Mark`, `punct` and `cntrl`.
   - `Alphabetic`, `White_Space`, `WSpace`, `space`, `Assigned` and `Any`.
