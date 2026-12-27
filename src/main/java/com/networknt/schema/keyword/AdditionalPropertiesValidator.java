@@ -25,12 +25,12 @@ import com.networknt.schema.annotation.Annotation;
 import com.networknt.schema.path.NodePath;
 import com.networknt.schema.regex.RegularExpression;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
-import java.util.List;
+import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
 
@@ -41,7 +41,7 @@ public class AdditionalPropertiesValidator extends BaseKeywordValidator {
     private final boolean allowAdditionalProperties;
     private final Schema additionalPropertiesSchema;
     private final Set<String> allowedProperties;
-    private final List<RegularExpression> patternProperties;
+    private final Map<String, RegularExpression> patternProperties;
 
     public AdditionalPropertiesValidator(SchemaLocation schemaLocation, JsonNode schemaNode, Schema parentSchema,
                                          SchemaContext schemaContext) {
@@ -69,12 +69,13 @@ public class AdditionalPropertiesValidator extends BaseKeywordValidator {
 
         JsonNode patternPropertiesNode = parentSchema.getSchemaNode().get(PatternPropertiesValidator.PROPERTY);
         if (patternPropertiesNode != null) {
-            this.patternProperties = new ArrayList<>(patternPropertiesNode.size());
+            this.patternProperties = new LinkedHashMap<>();
             for (Iterator<String> it = patternPropertiesNode.propertyNames().iterator(); it.hasNext(); ) {
-                patternProperties.add(RegularExpression.compile(it.next(), schemaContext));
+                String regex = it.next();
+                patternProperties.put(regex, RegularExpression.compile(regex, schemaContext));
             }
         } else {
-            this.patternProperties = Collections.emptyList();
+            this.patternProperties = Collections.emptyMap();
         }
     }
 
@@ -109,7 +110,8 @@ public class AdditionalPropertiesValidator extends BaseKeywordValidator {
         for (Iterator<Entry<String, JsonNode>> it = node.properties().iterator(); it.hasNext(); ) {
             Entry<String, JsonNode> entry = it.next();
             String pname = entry.getKey();
-            if (!allowedProperties.contains(pname) && !handledByPatternProperties(pname)) {
+            if (!allowedProperties.contains(pname)
+                    && !handledByPatternProperties(executionContext, pname, instanceLocation)) {
                 if (!allowAdditionalProperties) {
                     executionContext.addError(error().instanceNode(node).property(pname)
                             .instanceLocation(instanceLocation)
@@ -152,7 +154,8 @@ public class AdditionalPropertiesValidator extends BaseKeywordValidator {
         // Else continue walking.
         for (Iterator<String> it = node.propertyNames().iterator(); it.hasNext(); ) {
             String pname = it.next();
-            if (!allowedProperties.contains(pname) && !handledByPatternProperties(pname)) {
+            if (!allowedProperties.contains(pname)
+                    && !handledByPatternProperties(executionContext, pname, instanceLocation)) {
                 if (allowAdditionalProperties) {
                     if (additionalPropertiesSchema != null) {
                         additionalPropertiesSchema.walk(executionContext, node.get(pname), rootNode,
@@ -163,9 +166,13 @@ public class AdditionalPropertiesValidator extends BaseKeywordValidator {
         }
     }
 
-    private boolean handledByPatternProperties(String pname) {
-        for (RegularExpression pattern : this.patternProperties) {
-            if (pattern.matches(pname)) {
+    private boolean handledByPatternProperties(ExecutionContext executionContext, String pname,
+            NodePath instanceLocation) {
+        for (Entry<String, RegularExpression> pattern : this.patternProperties.entrySet()) {
+            // Metered like the patternProperties match itself, including on
+            // the walk path where patternProperties may not run first.
+            if (executionContext.matchesRegex(pattern.getValue(), pattern.getKey(), pname, this.schemaLocation,
+                    instanceLocation)) {
                 return true;
             }
         }

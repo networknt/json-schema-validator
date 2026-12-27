@@ -39,7 +39,9 @@ public class ValidationLimitExceededException extends RuntimeException {
         EVALUATION_STEPS,
         /** Simultaneously active schema-frame capacity. */
         EVALUATION_DEPTH,
-        /** Collected-error capacity of a single error list. */
+        /** Regular-expression character-read capacity shared across an execution. */
+        REGEX_STEPS,
+        /** Number of errors retained in the result. */
         ERRORS
     }
 

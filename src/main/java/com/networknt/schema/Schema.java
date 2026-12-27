@@ -40,7 +40,6 @@ import com.networknt.schema.path.PathType;
 import com.networknt.schema.resource.ClasspathResourceLoader;
 import com.networknt.schema.resource.InputStreamSource;
 import com.networknt.schema.resource.ResourceLoader;
-import com.networknt.schema.annotation.Annotation;
 import com.networknt.schema.keyword.KeywordType;
 import com.networknt.schema.utils.JsonNodes;
 
@@ -143,7 +142,8 @@ public class Schema implements Validator {
          *     executionContext.evaluationPath.addLast(this.schemaLocation.getFragment().getElement(x)); 
          * }
          */
-        if (!executionContext.isEvaluationLimited() && !executionContext.isEvaluationAborted()) {
+        if (executionContext.evaluationSchema.isEmpty() && !executionContext.isEvaluationLimited()
+                && !executionContext.isEvaluationAborted()) {
             executionContext.evaluationPath = atRoot();
         }
         validate(executionContext, node, node, atRoot());
@@ -630,8 +630,12 @@ public class Schema implements Validator {
         if (this.unevaluatedItemsPresent) {
             executionContext.unevaluatedItemsPresent = this.unevaluatedItemsPresent;
         }
+        List<Error> enclosingErrors = executionContext.evaluationErrors;
+        int annotationMark = executionContext.annotationMark();
+        boolean valid = false;
         try {
-            int currentErrors = executionContext.getErrors().size();
+            executionContext.evaluationErrors = executionContext.getErrors();
+            int currentErrors = executionContext.evaluationErrors.size();
             // Indexed loop: a for-each over the unmodifiable validators list allocates two
             // iterators on every schema evaluation, which adds up on large instances.
             for (int i = 0, size = validators.size(); i < size; i++) {
@@ -648,25 +652,14 @@ public class Schema implements Validator {
                     executionContext.evaluationSchemaPath.removeLast();
                 }
             }
-            if (executionContext.getErrors().size() > currentErrors) {
-                // Failed with assertion set result and drop all annotations from this schema
-                // and all subschemas
-                List<Annotation> annotations = executionContext.getAnnotations().asMap().get(instanceLocation);
-                if (annotations != null) {
-                    for (Annotation annotation : annotations) {
-                        if (annotation.getEvaluationPath().startsWith(executionContext.getEvaluationPath())) {
-                            annotation.setValid(false);
-                        }
-                    }
-                }
-                
-                //executionContext.getInstanceResults().setResult(instanceLocation, getSchemaLocation(), executionContext.getEvaluationPath(), false);
-            }
+            valid = executionContext.getErrors().size() == currentErrors;
         } catch (RuntimeException | java.lang.Error failure) {
             executionContext.preserveEvaluationAbort(failure);
             throw failure;
         } finally {
             executionContext.evaluationSchema.removeLast();
+            executionContext.evaluationErrors = enclosingErrors;
+            executionContext.finishAnnotations(annotationMark, valid);
             executionContext.unevaluatedPropertiesPresent = unevaluatedPropertiesPresent;
             executionContext.unevaluatedItemsPresent = unevaluatedItemsPresent;
             executionContext.exitEvaluation();
@@ -1199,10 +1192,20 @@ public class Schema implements Validator {
         try {
             validate(executionContext, node);
         } catch (FailFastAssertionException e) {
-            executionContext.setErrors(e.getErrors());
+            handleFailFast(executionContext, e);
         }
         executionContext.checkEvaluationAborted();
         return format.format(this, executionContext, this.schemaContext);
+    }
+
+    private static void handleFailFast(ExecutionContext context, FailFastAssertionException failure) {
+        if (context.evaluationSchema.isEmpty()) {
+            context.setErrors(new ArrayList<>(failure.getErrors()));
+        } else if (context.getErrors() == context.evaluationErrors) {
+            // A shared failure belongs to the enclosing evaluation. A keyword
+            // with a private list can instead format the error already in it.
+            throw failure;
+        }
     }
 
     /**
@@ -1565,10 +1568,15 @@ public class Schema implements Validator {
             executionCustomizer.customize(executionContext, this.schemaContext);
         }
         // Walk through the schema.
-        if (!executionContext.isEvaluationLimited() && !executionContext.isEvaluationAborted()) {
+        if (executionContext.evaluationSchema.isEmpty() && !executionContext.isEvaluationLimited()
+                && !executionContext.isEvaluationAborted()) {
             executionContext.evaluationPath = atRoot();
         }
-        walk(executionContext, node, rootNode, instanceLocation, validate);
+        try {
+            walk(executionContext, node, rootNode, instanceLocation, validate);
+        } catch (FailFastAssertionException e) {
+            handleFailFast(executionContext, e);
+        }
         executionContext.checkEvaluationAborted();
         return format.format(this, executionContext, this.schemaContext);
     }
@@ -1599,8 +1607,12 @@ public class Schema implements Validator {
         if (this.unevaluatedItemsPresent) {
             executionContext.unevaluatedItemsPresent = this.unevaluatedItemsPresent;
         }
+        List<Error> enclosingErrors = executionContext.evaluationErrors;
+        int annotationMark = executionContext.annotationMark();
+        boolean valid = false;
         try {
             List<Error> keywordErrors = executionContext.getErrors();
+            executionContext.evaluationErrors = keywordErrors;
             int currentErrors = keywordErrors.size();
             // Indexed loop, as in validate: avoids two iterator allocations per walked schema.
             for (int i = 0, size = validators.size(); i < size; i++) {
@@ -1639,11 +1651,14 @@ public class Schema implements Validator {
                     }
                 }
             }
+            valid = !shouldValidateSchema || executionContext.getErrors().size() == currentErrors;
         } catch (RuntimeException | java.lang.Error failure) {
             executionContext.preserveEvaluationAbort(failure);
             throw failure;
         } finally {
             executionContext.evaluationSchema.removeLast();
+            executionContext.evaluationErrors = enclosingErrors;
+            executionContext.finishAnnotations(annotationMark, valid);
             executionContext.unevaluatedPropertiesPresent = unevaluatedPropertiesPresent;
             executionContext.unevaluatedItemsPresent = unevaluatedItemsPresent;
             executionContext.exitEvaluation();

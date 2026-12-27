@@ -19,6 +19,7 @@ package com.networknt.schema.format;
 import java.util.regex.Pattern;
 
 import com.networknt.schema.ExecutionContext;
+import com.networknt.schema.SchemaException;
 
 /**
  * Format using a regex pattern.
@@ -56,7 +57,16 @@ public class PatternFormat implements Format {
 
     @Override
     public boolean matches(ExecutionContext executionContext, String value) {
-        return this.pattern.matcher(value).matches();
+        try {
+            return this.pattern.matcher(value).matches();
+        } catch (StackOverflowError e) {
+            // Same guard as PatternValidator: do not turn the overflow into a
+            // boolean, which an enclosing not/if/oneOf would treat as a real
+            // non-match. Fail closed with a dedicated exception instead.
+            throw new SchemaException("Format '" + this.name + "' pattern '" + this.pattern.pattern()
+                    + "' could not be evaluated for a value of length " + value.length()
+                    + ": stack overflow during regular expression matching");
+        }
     }
 
     @Override

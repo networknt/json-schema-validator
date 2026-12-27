@@ -23,8 +23,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
+import com.networknt.schema.annotation.Annotation;
 import com.networknt.schema.annotation.Annotations;
 import com.networknt.schema.keyword.DiscriminatorState;
+import com.networknt.schema.regex.RegexStepBudget;
+import com.networknt.schema.regex.RegularExpression;
 import com.networknt.schema.path.NodePath;
 //import com.networknt.schema.result.InstanceResults;
 import com.networknt.schema.walk.WalkConfig;
@@ -40,14 +43,19 @@ public class ExecutionContext {
     private static final class EvaluationState {
         private final long maxSteps;
         private final int maxDepth;
+        private final long maxRegexSteps;
         private final int maxErrors;
+        private final List<Error> resultErrors;
         private long admittedSteps;
         private long activeDepth;
+        private long regexSteps;
 
-        private EvaluationState(ExecutionConfig config) {
+        private EvaluationState(ExecutionConfig config, List<Error> resultErrors) {
             this.maxSteps = config.getMaxEvaluationSteps();
             this.maxDepth = config.getMaxEvaluationDepth();
+            this.maxRegexSteps = config.getMaxRegexSteps();
             this.maxErrors = config.getMaxErrors();
+            this.resultErrors = resultErrors;
         }
     }
 
@@ -61,11 +69,14 @@ public class ExecutionContext {
             }
             if (getExecutionConfig().getMaxEvaluationSteps() == 0
                     && getExecutionConfig().getMaxEvaluationDepth() == 0
+                    && getExecutionConfig().getMaxRegexSteps() == 0
                     && getExecutionConfig().getMaxErrors() == 0) {
                 evaluationPath = rootPath;
                 return;
             }
-            evaluationState = new EvaluationState(getExecutionConfig());
+            evaluationState = new EvaluationState(getExecutionConfig(), errors);
+            // A reused context may already contain errors from an earlier run.
+            checkResultSize();
         }
         EvaluationState state = evaluationState;
         NodePath path = state.activeDepth == 0 || evaluationPath == null ? rootPath : evaluationPath;
@@ -87,6 +98,115 @@ public class ExecutionContext {
 
     boolean isEvaluationLimited() {
         return evaluationState != null;
+    }
+
+    /**
+     * Returns the regular-expression step budget for this execution, or null
+     * when no regex budget is configured. The budget is shared by every
+     * {@code pattern} and {@code patternProperties} match in the execution;
+     * exhausting it aborts the execution like the other limits, so a match
+     * that runs out of budget is never reported as a pass or a failure.
+     *
+     * @param schemaLocation schema location of the pattern being matched
+     * @param instanceLocation instance location of the value being matched
+     * @return the shared budget, or null if regex work is unlimited
+     */
+    public RegexStepBudget regexStepBudget(SchemaLocation schemaLocation, NodePath instanceLocation) {
+        checkEvaluationAborted();
+        EvaluationState state = evaluationState;
+        if (state == null) {
+            if (!evaluationSchema.isEmpty() || getExecutionConfig().getMaxRegexSteps() == 0) {
+                // An execution that started unlimited stays unlimited, even if
+                // a callback changes configuration.
+                return null;
+            }
+            // No schema entry owns this call (for example a direct
+            // KeywordValidator.validate invocation): use a temporary budget
+            // for this match only. Storing it on the context would leak the
+            // spent steps and the configuration snapshot into later calls,
+            // because only exitEvaluation clears the stored state.
+            state = new EvaluationState(getExecutionConfig(), errors);
+        }
+        if (state.maxRegexSteps == 0) {
+            return null;
+        }
+        EvaluationState budgetState = state;
+        return () -> {
+            if (budgetState.regexSteps >= budgetState.maxRegexSteps) {
+                evaluationAbort = new ValidationLimitExceededException(
+                        ValidationLimitExceededException.LimitKind.REGEX_STEPS, budgetState.maxRegexSteps,
+                        budgetState.admittedSteps, budgetState.activeDepth, schemaLocation, instanceLocation,
+                        evaluationPath);
+                throw evaluationAbort;
+            }
+            budgetState.regexSteps++;
+        };
+    }
+
+    /**
+     * Matches a regular expression under this execution's regex step budget.
+     * A regex-engine stack overflow gives the same limit abort if a budget is
+     * configured, and a {@link SchemaException} otherwise.
+     * Shared by {@code pattern}, {@code patternProperties} and the sibling
+     * {@code patternProperties} check in {@code additionalProperties}, so
+     * every such match is metered and fails the same way.
+     *
+     * @param pattern the compiled pattern
+     * @param regex the regular expression the pattern was compiled from, for
+     *              the exception message
+     * @param value the value to match
+     * @param schemaLocation schema location of the pattern being matched
+     * @param instanceLocation instance location of the value being matched
+     * @return true if the value matches
+     */
+    public boolean matchesRegex(RegularExpression pattern, String regex, String value,
+            SchemaLocation schemaLocation, NodePath instanceLocation) {
+        try {
+            return pattern.matches(value, regexStepBudget(schemaLocation, instanceLocation));
+        } catch (StackOverflowError e) {
+            // Deeply nested repetition recurses once per repetition in
+            // java.util.regex; with a regex budget configured this is the
+            // same incomplete-execution outcome as exhausting the budget.
+            ValidationLimitExceededException abort = regexStackOverflowAbort(schemaLocation, instanceLocation, e);
+            if (abort != null) {
+                throw abort;
+            }
+            // Fail closed: false would be read as a real non-match, for
+            // example by an enclosing not, if or oneOf.
+            throw new SchemaException("Pattern '" + regex + "' could not be evaluated for a value of length "
+                    + value.length() + ": stack overflow during regular expression matching");
+        }
+    }
+
+    /**
+     * Converts a {@link StackOverflowError} from a regex engine into the
+     * terminal limit outcome, for use when a regex budget is configured.
+     * Deeply nested repetition recurses once per repetition in
+     * {@code java.util.regex}, so the stack can run out before the step
+     * budget does; either way the execution has no validity verdict.
+     *
+     * @param schemaLocation schema location of the pattern being matched
+     * @param instanceLocation instance location of the value being matched
+     * @param failure the stack overflow raised by the regex engine
+     * @return the limit exception to throw, or null if no regex budget is
+     *         configured and the caller should rethrow {@code failure}
+     */
+    public ValidationLimitExceededException regexStackOverflowAbort(SchemaLocation schemaLocation,
+            NodePath instanceLocation, StackOverflowError failure) {
+        // A direct keyword-validator call has no stored state; its temporary
+        // budget comes from the live configuration, as in regexStepBudget.
+        long maxRegexSteps = evaluationState != null ? evaluationState.maxRegexSteps
+                : evaluationSchema.isEmpty() ? getExecutionConfig().getMaxRegexSteps() : 0;
+        if (maxRegexSteps == 0) {
+            return null;
+        }
+        evaluationAbort = new ValidationLimitExceededException(
+                ValidationLimitExceededException.LimitKind.REGEX_STEPS, maxRegexSteps,
+                evaluationState == null ? 0 : evaluationState.admittedSteps,
+                evaluationState == null ? 0 : evaluationState.activeDepth, schemaLocation, instanceLocation,
+                evaluationPath);
+        evaluationAbort.addSuppressed(failure);
+        return evaluationAbort;
     }
 
     private void admitStep(SchemaLocation schemaLocation, NodePath instanceLocation, NodePath path, String keyword) {
@@ -112,7 +232,14 @@ public class ExecutionContext {
             return;
         }
         if (--evaluationState.activeDepth == 0) {
-            evaluationState = null;
+            try {
+                // Also catch direct mutations of the result list or a listener's subList.
+                if (evaluationAbort == null) {
+                    checkResultSize();
+                }
+            } finally {
+                evaluationState = null;
+            }
         }
         // Also catches extensions that swallowed exhaustion on the last dispatch.
         checkEvaluationAborted();
@@ -157,9 +284,11 @@ public class ExecutionContext {
     private WalkConfig walkConfig = null;
     private CollectorContext collectorContext = null;
 
-    private Annotations annotations = null;
+    private EvaluationAnnotations annotations = null;
 //    private InstanceResults instanceResults = null;
     private List<Error> errors = new ArrayList<>();
+    // The active schema's list, even while a keyword installs a temporary one.
+    List<Error> evaluationErrors;
 
     private final DiscriminatorMapping discriminatorMapping;
 
@@ -346,10 +475,42 @@ public class ExecutionContext {
         this.executionConfig = executionConfig;
     }
 
+    // Keep insertion order across instance locations without changing the output map.
+    // Successful children remain pending until their enclosing schemas have succeeded.
+    private static final class EvaluationAnnotations extends Annotations {
+        private final List<Annotation> pending = new ArrayList<>();
+
+        @Override
+        public void put(Annotation annotation) {
+            super.put(annotation);
+            pending.add(annotation);
+        }
+    }
+
+    int annotationMark() {
+        return annotations == null ? 0 : annotations.pending.size();
+    }
+
+    void finishAnnotations(int mark, boolean valid) {
+        if (annotations == null) {
+            return;
+        }
+        List<Annotation> pending = annotations.pending;
+        if (!valid) {
+            // A failed child is removed here, so a failed ancestor never revisits it.
+            while (pending.size() > mark) {
+                pending.remove(pending.size() - 1).setValid(false);
+            }
+        }
+        if (evaluationSchema.isEmpty()) {
+            pending.clear();
+        }
+    }
+
     public Annotations getAnnotations() {
         checkEvaluationAborted();
         if (this.annotations == null) {
-            this.annotations = new Annotations();
+            this.annotations = new EvaluationAnnotations();
         }
         return annotations;
     }
@@ -395,91 +556,69 @@ public class ExecutionContext {
      */
     public List<Error> getErrors() {
         checkEvaluationAborted();
+        if (evaluationState != null && errors == evaluationState.resultErrors) {
+            checkResultSize();
+        }
         return this.errors;
     }
 
-    /**
-     * The error cap for the active execution. Like steps and depth it is
-     * snapshotted when the execution starts, so a callback cannot change,
-     * disable or enable it partway through; an execution that started
-     * unlimited (no state, but a schema frame is active) stays unlimited.
-     * Outside an execution the live configuration applies.
-     */
-    private int activeMaxErrors() {
-        if (evaluationState != null) {
-            return evaluationState.maxErrors;
+    private void checkResultSize() {
+        int limit = evaluationState.maxErrors;
+        if (limit > 0 && errors.size() > limit) {
+            abortErrorLimit(errors.get(limit));
         }
-        return evaluationSchema.isEmpty() ? getExecutionConfig().getMaxErrors() : 0;
     }
 
-    /**
-     * Appends to a list other than the current error list (for example the
-     * outer list a branch validator is collecting into), enforcing the cap on
-     * each append instead of only when the list is restored.
-     */
-    public void addError(List<Error> target, Error error) {
+    private void abortErrorLimit(Error error) {
+        abortEvaluation(ValidationLimitExceededException.LimitKind.ERRORS, evaluationState.maxErrors,
+                error.getSchemaLocation(), error.getInstanceLocation(), error.getEvaluationPath());
+    }
+
+    // Temporary lists keep at most one extra diagnostic to identify the first
+    // overflow if a branch is eventually reported. Never charge discarded errors.
+    private boolean appendError(List<Error> target, Error error) {
         checkEvaluationAborted();
-        int maxErrors = activeMaxErrors();
-        if (maxErrors != 0 && target.size() >= maxErrors) {
-            abortErrorLimit(maxErrors, error.getSchemaLocation(), error.getInstanceLocation(),
-                    error.getEvaluationPath());
+        EvaluationState state = evaluationState;
+        if (state != null && state.maxErrors > 0 && target.size() >= state.maxErrors) {
+            if (target == state.resultErrors) {
+                abortErrorLimit(target.size() > state.maxErrors ? target.get(state.maxErrors) : error);
+            }
+            if (target.size() > state.maxErrors) {
+                return false;
+            }
         }
         target.add(error);
+        return true;
     }
 
     /**
-     * Checks errors accumulated outside the current error list (for example
-     * anyOf/oneOf branch errors) as they are merged, so the accumulated list
-     * cannot grow without bound before it is restored to the outer list.
+     * Merges diagnostics already reported by child validators without invoking
+     * {@link #addError(Error)} a second time. Checks capacity before copying.
      *
-     * @param accumulated the accumulated errors
-     * @param baseSize errors already present in the outer list
+     * @param target the result list or a temporary branch accumulator
+     * @param source diagnostics in evaluation order
      */
-    public void checkCollectedErrors(List<Error> accumulated, int baseSize) {
-        checkEvaluationAborted();
-        int maxErrors = activeMaxErrors();
-        if (maxErrors != 0 && baseSize + accumulated.size() > maxErrors) {
-            Error overCap = accumulated.get(Math.max(0, maxErrors - baseSize));
-            abortErrorLimit(maxErrors, overCap.getSchemaLocation(), overCap.getInstanceLocation(),
-                    overCap.getEvaluationPath());
+    public void mergeErrors(List<Error> target, List<Error> source) {
+        if (evaluationState == null || evaluationState.maxErrors == 0) {
+            target.addAll(source);
+            return;
+        }
+        for (Error error : source) {
+            if (!appendError(target, error)) {
+                break;
+            }
         }
     }
 
     public void addError(Error error) {
-        checkEvaluationAborted();
-        int maxErrors = activeMaxErrors();
-        if (maxErrors != 0 && this.errors.size() >= maxErrors) {
-            abortErrorLimit(maxErrors, error.getSchemaLocation(), error.getInstanceLocation(),
-                    error.getEvaluationPath());
-        }
-        this.errors.add(error);
+        appendError(errors, error);
         if (this.isFailFast()) {
             throw new FailFastAssertionException(error);
         }
     }
 
     public void setErrors(List<Error> errors) {
-        int maxErrors = activeMaxErrors();
-        if (maxErrors != 0 && errors.size() > maxErrors && evaluationAbort == null) {
-            // Branch validators merge collected branch errors into the outer
-            // list with addAll and restore it here, bypassing addError. Take
-            // the locations from the first error over the cap.
-            this.errors = errors;
-            Error overCap = errors.get(maxErrors);
-            abortErrorLimit(maxErrors, overCap.getSchemaLocation(), overCap.getInstanceLocation(),
-                    overCap.getEvaluationPath());
-        }
         this.errors = errors;
-    }
-
-    private void abortErrorLimit(int maxErrors, SchemaLocation schemaLocation, NodePath instanceLocation,
-            NodePath evaluationPath) {
-        evaluationAbort = new ValidationLimitExceededException(
-                ValidationLimitExceededException.LimitKind.ERRORS, maxErrors,
-                evaluationState == null ? 0 : evaluationState.admittedSteps,
-                evaluationState == null ? 0 : evaluationState.activeDepth,
-                schemaLocation, instanceLocation, evaluationPath);
-        throw evaluationAbort;
     }
 
     /**

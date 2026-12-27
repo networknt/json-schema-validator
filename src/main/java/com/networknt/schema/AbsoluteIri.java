@@ -78,25 +78,18 @@ public class AbsoluteIri {
         return getSchemeAuthority(this.value);
     }
 
-    /**
-     * Determines if the iri is absolute or relative.
-     *
-     * @param iri to determine
-     * @return true if absolute
-     */
-    private static boolean isAbsoluteIri(String iri) {
-        int length = iri.length();
-        for (int x = 0; x < length; x++) {
+    // Custom loaders may use non-standard schemes. Only a colon in the first
+    // segment, before any query or fragment, separates a scheme from the rest.
+    private static int schemeEnd(String iri) {
+        for (int x = 0; x < iri.length(); x++) {
             char ch = iri.charAt(x);
             if (ch == ':') {
-                // if the first segment is relative with a colon it must be a dot path segment
-                // ie. ./foo:bar
-                return true;
+                return x;
             } else if (ch == '/' || ch == '?' || ch == '#') {
-                return false;
+                break;
             }
         }
-        return false;
+        return -1;
     }
 
     /**
@@ -108,54 +101,139 @@ public class AbsoluteIri {
      * @return the new absolute IRI
      */
     public static String resolve(String parent, String iri) {
-        if (isAbsoluteIri(iri)) {
-            // IRI is absolute
+        if (parent == null || schemeEnd(iri) >= 0) {
             return iri;
-        } else {
-            // IRI is relative to this
-            if (parent == null) {
-                return iri;
-            }
-            if (iri.startsWith("/")) {
-                // IRI is relative to this root
-                return getSchemeAuthority(parent) + iri;
-            } else {
-                // IRI is relative to this path
-                String base = parent;
-                int scheme = parent.indexOf("://");
-                if (scheme == -1) {
-                    scheme = parent.indexOf(':');
-                    if (scheme == -1) {
-                        scheme = 0;
-                    }
-                } else {
-                    scheme = scheme + 3;
-                }
-                base = parent(base, scheme);
+        }
+        if (iri.startsWith("//")) {
+            String scheme = getScheme(parent);
+            return scheme.isEmpty() ? iri : scheme + ":" + iri;
+        }
+        if (iri.startsWith("/")) {
+            return getSchemeAuthority(parent) + iri;
+        }
 
-                String[] iriParts = Strings.split(iri, '/');
-                for (int x = 0; x < iriParts.length; x++) {
-                    if ("..".equals(iriParts[x])) {
-                        base = parent(base, scheme);
-                    } else if (".".equals(iriParts[x])) {
-                        // skip
-                    } else {
-                        if (base.endsWith(":")) {
-                            if (parent.length() > base.length() && parent.charAt(base.length()) == '/') {
-                                base = base + "/" + iriParts[x];
-                            } else {
-                                base = base + iriParts[x];
-                            }
-                        } else {
-                            base = base + "/" + iriParts[x];
-                        }
-                    }
-                }
-                return base;
+        // An empty path inherits the base path and, unless replaced, its query.
+        if (iri.isEmpty() || iri.startsWith("#")) {
+            int fragment = parent.indexOf('#');
+            return (fragment < 0 ? parent : parent.substring(0, fragment)) + iri;
+        }
+        String base = parent.substring(0, pathEnd(parent));
+        if (iri.startsWith("?")) {
+            return base + iri;
+        }
+        int end = pathEnd(iri);
+        return resolveRelativePath(base, iri.substring(0, end)) + iri.substring(end);
+    }
+
+    private static int pathEnd(String iri) {
+        for (int i = 0; i < iri.length(); i++) {
+            char ch = iri.charAt(i);
+            if (ch == '?' || ch == '#') {
+                return i;
             }
         }
+        return iri.length();
     }
-    
+
+    private static String resolveRelativePath(String base, String path) {
+        int authority = getAuthorityStart(base);
+        int start;
+        if (authority >= 0) {
+            start = firstDelimiter(base, authority);
+            if (start == base.length()) {
+                base += "/";
+            }
+        } else {
+            // Protect opaque namespaces and wrapped schemes (urn:example:, custom:classpath:).
+            // A colon after the first slash belongs to the path.
+            start = base.lastIndexOf(':', firstDelimiter(base, 0)) + 1;
+        }
+
+        // Cancel segments in the reference first. A sibling lookup must retain
+        // the literal base directory, including any dot segments in its resource key.
+        StringBuilder tail = new StringBuilder();
+        int parents = 0;
+        String[] segments = Strings.split(path, '/');
+        for (int i = 0; i < segments.length; i++) {
+            String segment = segments[i];
+            if ("..".equals(segment)) {
+                if (tail.length() == 0) {
+                    parents++;
+                } else {
+                    tail.setLength(tail.lastIndexOf("/", tail.length() - 2) + 1);
+                }
+            } else if (!".".equals(segment)) {
+                tail.append(segment);
+                if (i < segments.length - 1) {
+                    tail.append('/');
+                }
+            }
+        }
+
+        boolean rooted = base.startsWith("/", start);
+        int root = rooted ? start + 1 : start;
+        StringBuilder result = resolveDirectory(base, root, rooted, parents);
+        result.append(tail);
+
+        // Do not let an empty segment introduce an authority or a colon introduce a scheme.
+        if (authority < 0 && result.indexOf("//", start) == start) {
+            result.insert(start, "/.");
+        }
+        String resolved = result.toString();
+        return root == 0 && schemeEnd(resolved) >= 0 ? "./" + resolved : resolved;
+    }
+
+    private static StringBuilder resolveDirectory(String base, int root, boolean rooted, int parents) {
+        int end = Math.max(root, base.lastIndexOf('/') + 1);
+        // Only interpret a base segment when a parent step reaches it. Crossing
+        // an existing ".." requires one more step, while "." consumes none.
+        while (parents > 0 && end > root) {
+            int previous = Math.max(root, base.lastIndexOf('/', end - 2) + 1);
+            String segment = base.substring(previous, end - 1);
+            if ("..".equals(segment)) {
+                parents++;
+            } else if (!".".equals(segment)) {
+                parents--;
+            }
+            end = previous;
+        }
+        StringBuilder directory = new StringBuilder(base.substring(0, end));
+        // Scheme prefixes act as roots unless the base path already starts with "../".
+        if (!rooted && (root == 0 || base.startsWith("../", root))) {
+            for (int i = 0; i < parents; i++) {
+                directory.append("../");
+            }
+        }
+        return directory;
+    }
+
+    /**
+     * Returns the index of the authority, after "://" or a leading "//".
+     *
+     * @param iri to parse
+     * @return the index of the authority, or -1 if there is no authority
+     */
+    private static int getAuthorityStart(String iri) {
+        if (iri.startsWith("//")) {
+            return 2;
+        }
+        // A loader may wrap another scheme, as in custom:https://host/path.
+        // Only consider "://" before the path, query or fragment begins.
+        int slash = firstDelimiter(iri, 0);
+        return slash > 0 && iri.startsWith("://", slash - 1) ? slash + 2 : -1;
+    }
+
+    /** Returns the first slash, question mark or hash at or after start, or the length. */
+    private static int firstDelimiter(String iri, int start) {
+        for (int x = start; x < iri.length(); x++) {
+            char ch = iri.charAt(x);
+            if (ch == '/' || ch == '?' || ch == '#') {
+                return x;
+            }
+        }
+        return iri.length();
+    }
+
     protected static String parent(String iri, int scheme) {
         int slash = iri.lastIndexOf('/');
         if (slash == -1) {
@@ -181,14 +259,14 @@ public class AbsoluteIri {
             return "";
         }
         // iri refers to root
-        int start = iri.indexOf("://");
+        int start = getAuthorityStart(iri);
         if (start == -1) {
-            start = 0;
-        } else {
-            start = start + 3;
+            if (schemeEnd(iri) < 0) {
+                return "";
+            }
+            return iri.substring(0, firstDelimiter(iri, 0));
         }
-        int end = iri.indexOf('/', start);
-        return end != -1 ? iri.substring(0, end) : iri;
+        return iri.substring(0, firstDelimiter(iri, start));
     }
 
     /**
@@ -201,13 +279,8 @@ public class AbsoluteIri {
         if (iri == null) {
             return "";
         }
-        // iri refers to root
-        int start = iri.indexOf(':');
-        if (start == -1) {
-            return "";
-        } else {
-            return iri.substring(0, start);
-        }
+        int end = schemeEnd(iri);
+        return end < 0 ? "" : iri.substring(0, end);
     }
 
     @Override

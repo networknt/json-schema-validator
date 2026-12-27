@@ -16,6 +16,7 @@
 package com.networknt.schema;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -23,6 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.networknt.schema.ValidationLimitExceededException.LimitKind;
 import com.networknt.schema.path.NodePath;
@@ -84,8 +87,9 @@ class MaxErrorsTest {
 
     @Test
     void builderCopyPreservesMaxErrors() {
-        ExecutionConfig copy = ExecutionConfig.builder(ExecutionConfig.builder().maxErrors(7).build()).build();
+        ExecutionConfig copy = ExecutionConfig.builder(ExecutionConfig.builder().maxErrors(7).maxRegexSteps(42).build()).build();
         assertEquals(7, copy.getMaxErrors());
+        assertEquals(42, copy.getMaxRegexSteps());
     }
 
     @Test
@@ -98,16 +102,94 @@ class MaxErrorsTest {
         assertEquals(LimitKind.ERRORS, exception.getLimitKind());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"anyOf", "oneOf"})
+    void lateMatchDiscardsMoreErrorsThanTheLimit(String keyword) {
+        Schema schema = schema("""
+                {"%s":[{"const":1},{"const":2},{"const":3},{"const":4},{"const":5}]}
+                """.formatted(keyword));
+        ExecutionContext context = context(3);
+        schema.validate(context, node("5"));
+        assertTrue(context.getErrors().isEmpty());
+        assertFalse(schema.validate(context(3), "9", InputFormat.JSON, OutputFormat.BOOLEAN));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"anyOf", "oneOf"})
+    void discardedErrorsDoNotConsumeRemainingCapacity(String keyword) {
+        Schema schema = schema("""
+                {"allOf":[{"type":"string"},{"%s":[{"type":"boolean"},{"type":"integer"}]}]}
+                """.formatted(keyword));
+        ExecutionContext context = context(1);
+        schema.validate(context, node("1"));
+        assertEquals(1, context.getErrors().size());
+    }
+
     @Test
-    void discardedBranchErrorsDoNotCountAgainstOuterList() {
-        // The first branch fails with errors that are discarded once the
-        // second branch matches, so a valid instance is not rejected.
-        Schema schema = schema("{\"anyOf\":[{\"items\":{\"type\":\"string\"}},"
-                + "{\"items\":{\"type\":\"integer\"}}]}");
-        ExecutionContext context = context(2);
-        schema.validate(context, node("[1,1]"));
-        List<Error> errors = context.getErrors();
-        assertTrue(errors.isEmpty());
+    void largeTemporaryListsKeepOnlyThePrefixAndOverflowDiagnostic() {
+        ExecutionContext context = new ExecutionContext(ExecutionConfig.builder().maxErrors(2).build()) {
+            @Override
+            public void addError(Error error) {
+                super.addError(error);
+                assertTrue(getErrors().size() <= 3);
+            }
+        };
+        Schema schema = schema("""
+                {"anyOf":[{"items":{"type":"string"}},{"items":{"type":"integer"}}]}
+                """);
+        schema.validate(context, node("[1,1,1,1,1]"));
+        assertTrue(context.getErrors().isEmpty());
+    }
+
+    @Test
+    void discardedConditionErrorsDoNotAbort() {
+        ExecutionContext context = context(1);
+        schema("{\"not\":{\"items\":{\"type\":\"string\"}}}").validate(context, node("[1,1,1,1]"));
+        schema("{\"if\":{\"items\":{\"type\":\"string\"}},\"then\":false}").validate(context, node("[1,1,1,1]"));
+        schema("{\"contains\":{\"items\":{\"type\":\"string\"}}}").validate(context, node("[[1,1,1,1],[\"a\"]]"));
+        assertTrue(context.getErrors().isEmpty());
+    }
+
+    @Test
+    void unevaluatedPropertiesHonorsFailFast() {
+        Schema schema = schema("{\"unevaluatedProperties\":false}");
+        assertFalse(schema.validate(context(1), "{\"a\":1,\"b\":2}", InputFormat.JSON, OutputFormat.BOOLEAN));
+    }
+
+    @Test
+    void retainedErrorsCountWhenReusingAContext() {
+        ExecutionContext context = context(0);
+        schema("{\"items\":{\"type\":\"string\"}}").validate(context, node("[1,1,1,1,1]"));
+        Error excess = context.getErrors().get(3);
+        context.executionConfig(config -> config.maxErrors(3));
+        Schema schema = schema("{\"oneOf\":[true,false]}");
+        ValidationLimitExceededException exception = assertThrows(ValidationLimitExceededException.class,
+                () -> schema.validate(context, node("1")));
+        assertEquals(LimitKind.ERRORS, exception.getLimitKind());
+        assertEquals(excess.getInstanceLocation(), exception.getInstanceLocation());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void finalListenerCannotBypassLimit(boolean useSubList) {
+        ExecutionContext context = context(1);
+        context.walkConfig(builder -> builder.keywordWalkHandler(KeywordWalkHandler.builder()
+                .keywordWalkListener("type", new WalkListener() {
+                    public WalkFlow onWalkStart(WalkEvent event) {
+                        return WalkFlow.CONTINUE;
+                    }
+
+                    public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                        List<Error> target = useSubList ? errors : event.getExecutionContext().getErrors();
+                        target.add(errors.get(0));
+                    }
+                }).build()));
+        Schema schema = schema("{\"type\":\"string\"}");
+        JsonNode input = node("1");
+        ValidationLimitExceededException exception = assertThrows(ValidationLimitExceededException.class,
+                () -> schema.walk(context, input, input, new NodePath(PathType.JSON_POINTER), true));
+        assertEquals(LimitKind.ERRORS, exception.getLimitKind());
+        assertTrue(context.isEvaluationAborted());
     }
 
     @Test
@@ -131,7 +213,7 @@ class MaxErrorsTest {
     }
 
     @Test
-    void oneOfBranchErrorsAreCheckedAsTheyAccumulate() {
+    void oneOfBranchErrorsMergedBeyondCapAbort() {
         Schema schema = schema("{\"oneOf\":[{\"items\":{\"type\":\"string\"}},"
                 + "{\"items\":{\"type\":\"boolean\"}}]}");
         ValidationLimitExceededException exception = assertThrows(ValidationLimitExceededException.class,
