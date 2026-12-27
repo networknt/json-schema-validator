@@ -68,6 +68,17 @@ class EmailFormatTest {
         assertTrue(messages.isEmpty(), "a quoted local part with an ASCII space should stay valid");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "a\u00e9@iana.org", "a@\u00e9.org", "\"test\\\u00a9\"@iana.org" })
+    void rejectsNonAsciiCharacters(String email) {
+        assertFalse(validateEmail(email).isEmpty(), email);
+    }
+
+    @Test
+    void acceptsAsciiIdnDomain() {
+        assertTrue(validateEmail("a@xn--9ca.org").isEmpty());
+    }
+
     /**
      * Reproduces issue #1164: a leading non-breaking space (U+00A0) should make
      * the email invalid, just like a regular leading space does, but it is
@@ -97,7 +108,9 @@ class EmailFormatTest {
      * {@code a@[IPv6:::1]}.
      */
     @ParameterizedTest
-    @ValueSource(strings = { "a@[IPv6:::1]", "a@[ipv6:::1]", "a@[IPV6:::1]", "joe.bloggs@[iPv6:2001:db8::1]" })
+    @ValueSource(strings = { "a@[IPv6:::1]", "a@[ipv6:::1]", "a@[IPV6:::1]", "joe.bloggs@[iPv6:2001:db8::1]",
+            "a@[IPv6:::ffff:192.0.2.1]", "a@[IPv6:2001:db8:0:0:0:0:192.0.2.1]",
+            "a@[ipv6:1:2:3::4:5:6]", "a@[IPv6:1:2::3:4:192.0.2.1]" })
     void ipv6AddressLiteralTagIsCaseInsensitive(String email) {
         List<Error> messages = validateEmail(email);
         assertTrue(messages.isEmpty(), "an IPv6 address literal should be valid whatever the case of its tag");
@@ -106,7 +119,10 @@ class EmailFormatTest {
     /** The tag must still be followed by a valid IPv6 address, not an IPv4 address. */
     @ParameterizedTest
     @ValueSource(strings = { "a@[ipv6:]", "a@[ipv6:::g]", "a@[IPv6:IPv6:::1]",
-            "a@[IPv6:2001:db8::IPv6:1]", "a@[ipv6:1.2.3.4]", "a@[IPV6:127.0.0.1]", "a@[IPv6:1.2.3.4]" })
+            "a@[IPv6:2001:db8::IPv6:1]", "a@[ipv6:1.2.3.4]", "a@[IPV6:127.0.0.1]", "a@[IPv6:1.2.3.4]",
+            "a@[IPv6:fe80::1%eth0]", "a@[ipv6:::1/64]", "a@[IPv6:fe80::1%]]", "a@[ipv6:::1",
+            "a@[IPv6:+1::1]", "a@[IPv6:-0::1]", "a@[IPv6:\uFF11::1]", "a@[ipv6:\u0661::1]", "a@[IPv6:\uFF21::1]",
+            "a@[IPv6:1:2:3:4:5:6:7::]", "a@[ipv6:1:2:3::4:5:192.0.2.1]" })
     void ipv6AddressLiteralWithInvalidAddressShouldFail(String email) {
         List<Error> messages = validateEmail(email);
         assertFalse(messages.isEmpty(), "an IPv6 address literal with an invalid address should be invalid");
@@ -114,9 +130,15 @@ class EmailFormatTest {
 
     /** Only an ASCII spelling of the {@code IPv6:} tag marks an IPv6 address literal. */
     @ParameterizedTest
-    @ValueSource(strings = { "a@[ipv4:::1]", "a@[\u0130Pv6:::1]", "a@[\u0131Pv6:::1]" })
+    @ValueSource(strings = { "a@[::1]", "joe.bloggs@[2001:db8::1]", "a@[ipv4:::1]", "a@[\u0130Pv6:::1]", "a@[\u0131Pv6:::1]" })
     void addressLiteralWithInvalidIpv6TagShouldFail(String email) {
         List<Error> messages = validateEmail(email);
         assertFalse(messages.isEmpty(), "an address literal whose tag is not an ASCII IPv6: tag should be invalid");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "a@[127.0.0.1]", "joe.bloggs@[192.0.2.1]" })
+    void untaggedIpv4AddressLiteralShouldPass(String email) {
+        assertTrue(validateEmail(email).isEmpty());
     }
 }

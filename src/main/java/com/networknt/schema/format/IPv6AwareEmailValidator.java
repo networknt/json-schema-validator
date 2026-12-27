@@ -1,25 +1,16 @@
 package com.networknt.schema.format;
 
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.networknt.org.apache.commons.validator.routines.DomainValidator;
 import com.networknt.org.apache.commons.validator.routines.EmailValidator;
 import com.networknt.org.apache.commons.validator.routines.InetAddressValidator;
 
-/**
- * This is an extension of the Apache Commons Validator that correctly
- * handles email addresses containing an IPv6 literal as the domain.
- * <p>
- * Apache's {@link EmailValidator} delegates validation of the domain to
- * its {@link DomainValidator}, which is not aware that it is validating
- * an email address, which has a peculiar way of representing an IPv6
- * literal.
- */
+/** Validates email address literals using the syntax of RFC 5321 section 4.1.3. */
 class IPv6AwareEmailValidator extends EmailValidator {
     private static final long serialVersionUID = 1L;
-    // CASE_INSENSITIVE without UNICODE_CASE folds ASCII letters only, as RFC 5234 does, so a tag
-    // with U+0130 or U+0131, such as "[İPv6:" or "[ıPv6:", is not treated as "IPv6:"
-    private static final Pattern IPV6_TAG = Pattern.compile("\\[IPv6:", Pattern.CASE_INSENSITIVE);
+    // CASE_INSENSITIVE without UNICODE_CASE matches only ASCII variants of the tag.
+    private static final Pattern IPV6_LITERAL = Pattern.compile("\\[IPv6:([0-9a-f:.]+)\\]", Pattern.CASE_INSENSITIVE);
 
     /**
      * Creates a new IPv6AwareEmailValidator.
@@ -33,17 +24,32 @@ class IPv6AwareEmailValidator extends EmailValidator {
 
     @Override
     protected boolean isValidDomain(String domain) {
-        // The "IPv6:" tag is case-insensitive (RFC 5321 Section 4.1.3, RFC 5234 Section 2.3)
-        if (IPV6_TAG.matcher(domain).lookingAt()) {
-            // RFC 5321 requires an IPv6-addr after the tag. The inherited check accepts IPv4 too,
-            // so "a@[ipv6:1.2.3.4]" would pass; check the address between the tag and "]" as IPv6 only.
-            if (!domain.endsWith("]")) {
-                return false;
-            }
-            return InetAddressValidator.getInstance()
-                    .isValidInet6Address(domain.substring("[IPv6:".length(), domain.length() - 1));
+        if (!domain.startsWith("[")) {
+            return super.isValidDomain(domain);
         }
-        return super.isValidDomain(domain);
+        if (!domain.endsWith("]")) {
+            return false;
+        }
+        InetAddressValidator validator = InetAddressValidator.getInstance();
+        Matcher literal = IPV6_LITERAL.matcher(domain);
+        if (!literal.matches()) {
+            return validator.isValidInet4Address(domain.substring(1, domain.length() - 1));
+        }
+        String address = literal.group(1);
+        return validator.isValidInet6Address(address) && hasValidCompression(address);
     }
 
+    private static boolean hasValidCompression(String address) {
+        if (!address.contains("::")) {
+            return true;
+        }
+        // RFC 5321 requires "::" to replace at least two groups. An IPv4 tail counts as two.
+        int groups = 0;
+        for (String group : address.split(":")) {
+            if (!group.isEmpty()) {
+                groups += group.contains(".") ? 2 : 1;
+            }
+        }
+        return groups <= 6;
+    }
 }

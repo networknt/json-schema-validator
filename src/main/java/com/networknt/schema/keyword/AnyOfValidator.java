@@ -23,6 +23,7 @@ import tools.jackson.databind.JsonNode;
 import com.networknt.schema.Error;
 import com.networknt.schema.ExecutionContext;
 import com.networknt.schema.ExecutionContext.DiscriminatorScope;
+import com.networknt.schema.FailFastAssertionException;
 import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaContext;
 import com.networknt.schema.SchemaException;
@@ -67,13 +68,12 @@ public class AnyOfValidator extends BaseKeywordValidator {
                                       // match
         List<Error> discriminatorErrors = null; // The errors from the sub schema that match the discriminator
         List<Error> subSchemaErrors = new ArrayList<>(); // Temporary errors from each sub schema execution
-        executionContext.setErrors(subSchemaErrors);
-
-        // Save flag as nested schema evaluation shouldn't trigger fail fast
-        boolean failFast = executionContext.isFailFast();
-        try {
-            int schemaIndex = 0;
-            executionContext.setFailFast(false);
+        // Even when a parent temporarily suspends fail-fast, it only needs the
+        // first error from a failed alternative. Only the active flag can stop it.
+        boolean firstOnly = executionContext.getExecutionConfig().isFailFast() || executionContext.isFailFast();
+        Error firstError = null;
+        int schemaIndex = 0;
+        try (FailFastScope ignored = new FailFastScope(executionContext, subSchemaErrors)) {
             for (Schema schema : this.schemas) {
                 subSchemaErrors.clear(); // Reuse and clear for each run
                 executionContext.evaluationPathAddLast(schemaIndex);
@@ -89,61 +89,39 @@ public class AnyOfValidator extends BaseKeywordValidator {
                 }
                 schemaIndex++;
 
-                // check if any validation errors have occurred
                 if (subSchemaErrors.isEmpty()) {
-                    // we found a valid subschema, so increase counter
                     numberOfValidSubSchemas++;
+                    if (!this.schemaContext.isDiscriminatorKeywordEnabled() && canShortCircuit(executionContext)) {
+                        return;
+                    }
                 }
 
-                if (subSchemaErrors.isEmpty() && (!this.schemaContext.isDiscriminatorKeywordEnabled())
-                        && canShortCircuit(executionContext)) {
-                    // Successful so return only the existing errors, ie. no new errors
-                    executionContext.setErrors(existingErrors);
-                    return;
-                } else if (this.schemaContext.isDiscriminatorKeywordEnabled()) {
-                    boolean discriminatorMatchFound = false;
+                // A selected branch takes precedence for diagnostics, but a later
+                // success can still satisfy anyOf.
+                boolean selected = false;
+                if (this.schemaContext.isDiscriminatorKeywordEnabled()) {
                     DiscriminatorState discriminator = executionContext.getDiscriminatorMapping().get(instanceLocation);
                     JsonNode refNode = schema.getSchemaNode().get("$ref");
-                    if (discriminator != null && refNode != null) {
-                        discriminatorMatchFound = discriminator.matches(refNode.asString());
-                    }
-                    if (discriminatorMatchFound) {
-                        /*
-                         * Note that discriminator cannot change the outcome of the evaluation but can
-                         * be used to filter off any additional messages
-                         */
-                        if (!subSchemaErrors.isEmpty()) {
-                            /*
-                             * This means that the discriminated value has errors and doesn't match so these
-                             * errors are the only ones that will be reported *IF* there are no other
-                             * schemas that successfully validate to meet the requirement of anyOf.
-                             * 
-                             * If there are any successful schemas as per anyOf, all these errors will be
-                             * discarded.
-                             */
-                            discriminatorErrors = new ArrayList<>(subSchemaErrors);
-                            allErrors = null; // This is no longer needed
-                        }
-                    }
+                    selected = discriminator != null && refNode != null && discriminator.matches(refNode.asString());
                 }
-                /*
-                 * This adds all the errors for this schema to the list that contains all the
-                 * errors for later reporting.
-                 * 
-                 * There's no need to add these if there was a discriminator match with errors
-                 * as only the discriminator errors will be reported if all the schemas fail.
-                 */
-                if (!subSchemaErrors.isEmpty() && discriminatorErrors == null) {
+                // matches() records a mapping even when the branch succeeds.
+                if (subSchemaErrors.isEmpty()) {
+                    continue;
+                }
+                if (firstOnly) {
+                    if (selected || firstError == null) {
+                        firstError = subSchemaErrors.get(0);
+                    }
+                } else if (selected) {
+                    discriminatorErrors = new ArrayList<>(subSchemaErrors);
+                    allErrors = null;
+                } else if (discriminatorErrors == null) {
                     if (allErrors == null) {
                         allErrors = new ArrayList<>();
                     }
                     allErrors.addAll(subSchemaErrors);
                 }
             }
-        } finally {
-            // Restore flag
-            executionContext.setFailFast(failFast);
-            executionContext.setErrors(existingErrors);
         }
 
         if (this.schemaContext.isDiscriminatorKeywordEnabled()) {
@@ -165,26 +143,27 @@ public class AnyOfValidator extends BaseKeywordValidator {
                 // Note that this is related to the DiscriminatorValidator by default not
                 // generating an assertion
                 // if the discriminatingValue is not set in the payload
-                existingErrors.add(error().keyword("discriminator").instanceNode(node)
+                // Report through the execution context so fail fast and execution
+                // contexts that override addError see the error
+                executionContext.addError(error().keyword("discriminator").instanceNode(node)
                         .instanceLocation(instanceLocation).evaluationPath(executionContext.getEvaluationPath()).locale(executionContext.getExecutionConfig().getLocale())
                         .messageKey("discriminator.anyOf.no_match_found").arguments(state.getDiscriminatingValue())
                         .build());
             }
         }
 
-        if (numberOfValidSubSchemas >= 1) {
-            // Successful so return only the existing errors, ie. no new errors
-            executionContext.setErrors(existingErrors);
-        } else {
-            if (discriminatorErrors != null) {
-                // If errors are present matching the discriminator, only these errors should be
-                // reported
-                existingErrors.addAll(discriminatorErrors);
-            } else if (allErrors != null) {
-                // As the anyOf has failed, report all the errors
-                existingErrors.addAll(allErrors);
+        if (numberOfValidSubSchemas == 0) {
+            if (firstError != null) {
+                // The child already called addError while fail-fast was suspended.
+                existingErrors.add(firstError);
+                if (executionContext.isFailFast()) {
+                    throw new FailFastAssertionException(firstError);
+                }
             }
-            executionContext.setErrors(existingErrors);
+            List<Error> branchErrors = discriminatorErrors != null ? discriminatorErrors : allErrors;
+            if (branchErrors != null) {
+                existingErrors.addAll(branchErrors);
+            }
         }
     }
 

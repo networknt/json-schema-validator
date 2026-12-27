@@ -54,7 +54,7 @@ public class DependentRequired extends BaseKeywordValidator implements KeywordVa
             List<String> dependencies = propertyDependencies.get(pname);
             if (dependencies != null && !dependencies.isEmpty()) {
                 for (String field : dependencies) {
-                    if (node.get(field) == null) {
+                    if (node.get(field) == null && !RequiredPropertyPolicy.excludes(executionContext, parentSchema, field)) {
                         executionContext.addError(error().instanceNode(node).property(pname).instanceLocation(instanceLocation)
                                 .evaluationPath(executionContext.getEvaluationPath()).locale(executionContext.getExecutionConfig().getLocale())
                                 .arguments(field, pname)

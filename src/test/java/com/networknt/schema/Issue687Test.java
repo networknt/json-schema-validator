@@ -100,6 +100,7 @@ class Issue687Test {
 
     static Stream<Arguments> specialCharacterTests() {
         return Stream.of(
+                Arguments.of(PathType.JSON_PATH, "", "$['']"),
                 Arguments.of(PathType.JSON_PATH, "'", "$['\\'']"),
                 Arguments.of(PathType.JSON_PATH, "\\\"", "$['\"']"),
                 Arguments.of(PathType.JSON_PATH, "\\n", "$['\\n']"),
