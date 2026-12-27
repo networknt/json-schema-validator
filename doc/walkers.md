@@ -2,6 +2,8 @@
 
 Provides a mechanism to traverse the schema which allows collecting information, handling cross cutting concerns like logging or instrumentation, or applying default values. This can be done in conjunction to validating the instance if required.
 
+When you enable validation and fail-fast, `walk` returns the first validation error in the result. Check `result.getErrors().isEmpty()` before accepting the input.
+
 ### Walk Listeners
 
 Developers can define listeners that will be triggered before and after a schema is walked for the following events.
@@ -16,7 +18,7 @@ Developers can define listeners that will be triggered before and after a schema
 
 | Name               | Description                                                                                                                                           |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `executionContext` | Contains details on the current execution. The `collectorContext` on the`executionContext` can be used to store additional details during processing. |
+| `executionContext` | The current execution context. Listeners can store data in its `collectorContext`. Nested calls to `walk` or `validate` that reuse this context preserve the caller's evaluation path. |
 | `schema`           | The schema being processed.                                                                                                                   |
 | `keyword`          | The keyword being processed.                                                                                                                  |
 | `rootNode`         | The root node of the instance document.                                                                                                               |
@@ -107,7 +109,7 @@ assertEquals("link", propertyKeywords.get(2).getInstanceNode().get("name").asStr
 
 ### Applying Defaults
 
-In some use cases we may want to apply defaults while walking the schema. To accomplish this, create an `ApplyDefaultsStrategy` when creating a `WalkConfig`. A validating walk with fail-fast enabled returns the first validation error. Changes already made to the input object remain in place if validation fails or an exception interrupts the walk.
+In some use cases we may want to apply defaults while walking the schema. To accomplish this, create an `ApplyDefaultsStrategy` when creating a `WalkConfig`. Changes already made to the input object remain in place if validation fails or an exception interrupts the walk.
 
 Here is the order of operations in walker.
 
