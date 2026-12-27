@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests for JDKRegularExpression.
@@ -220,6 +221,13 @@ class JDKRegularExpressionTest {
             assertEquals(inUnion, union.matches(value), value);
             assertEquals(!inUnion, negated.matches(value), value);
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\\0", "\\x2", "\\u002" })
+    void hexPropertyCannotSupplyDigitsToAPrecedingEscape(String escape) {
+        assertThrows(PatternSyntaxException.class, () -> new JDKRegularExpression("[" + escape + "\\p{Hex}]"));
+        assertThrows(PatternSyntaxException.class, () -> new JDKRegularExpression("[" + escape + "\\p{Hex_Digit}]"));
     }
 
     @Test

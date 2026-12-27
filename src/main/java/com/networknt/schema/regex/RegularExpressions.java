@@ -112,7 +112,8 @@ public class RegularExpressions {
     private static final Map<String, String> LONGFORM_CHARACTER_PROPERTIES;
     
     // IsHex_Digit also matches decimal digits outside the ASCII and fullwidth ranges.
-    private static final String HEX_DIGITS = "0-9A-Fa-f\\uFF10-\\uFF19\\uFF21-\\uFF26\\uFF41-\\uFF46";
+    // A leading literal digit could complete a preceding octal or hexadecimal escape.
+    private static final String HEX_DIGITS = "\\x{30}-\\x{39}A-Fa-f\\uFF10-\\uFF19\\uFF21-\\uFF26\\uFF41-\\uFF46";
     // Complement of HEX_DIGITS over all Unicode code points, including supplementary characters.
     private static final String NON_HEX_DIGITS = "\\x{0}-\\x{2F}\\x{3A}-\\x{40}\\x{47}-\\x{60}\\x{67}-\\x{FF0F}"
             + "\\x{FF1A}-\\x{FF20}\\x{FF27}-\\x{FF40}\\x{FF47}-\\x{10FFFF}";
