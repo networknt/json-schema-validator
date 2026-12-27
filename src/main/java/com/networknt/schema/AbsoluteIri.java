@@ -137,24 +137,24 @@ public class AbsoluteIri {
 
     private static String resolveRelativePath(String base, String path) {
         int authority = getAuthorityStart(base);
-        int start = authority >= 0 ? firstDelimiter(base, authority) : schemeEnd(base) + 1;
-        if (authority >= 0 && start == base.length()) {
-            base += "/";
+        int start;
+        if (authority >= 0) {
+            start = firstDelimiter(base, authority);
+            if (start == base.length()) {
+                base += "/";
+            }
+        } else {
+            // Protect opaque namespaces and wrapped schemes (urn:example:, custom:classpath:).
+            // A colon after the first slash belongs to the path.
+            start = base.lastIndexOf(':', firstDelimiter(base, 0)) + 1;
         }
 
-        // Keep the directory separator in the result, including after a final "." or "..".
+        // Only path-relative references process dot segments in the base directory.
+        // Keep the root and its separator outside the segments that ".." can remove.
         int root = base.startsWith("/", start) ? start + 1 : start;
-        int slash = base.lastIndexOf('/');
-        String directory;
-        if (slash < 0 && start > 0) {
-            // Preserve the namespace of opaque bases such as urn:example:main.
-            directory = parent(base, start - 1);
-            root = directory.length();
-        } else {
-            directory = base.substring(0, slash + 1);
-        }
-        StringBuilder result = new StringBuilder(directory);
-        String[] segments = Strings.split(path, '/');
+        int directoryEnd = Math.max(root, base.lastIndexOf('/') + 1);
+        StringBuilder result = new StringBuilder(base.substring(0, root));
+        String[] segments = Strings.split(base.substring(root, directoryEnd) + path, '/');
         for (int i = 0; i < segments.length; i++) {
             String segment = segments[i];
             if ("..".equals(segment)) {
@@ -169,7 +169,9 @@ public class AbsoluteIri {
                 }
             }
         }
-        return result.toString();
+        // A relative first segment containing a colon would be mistaken for a scheme.
+        String resolved = result.toString();
+        return root == 0 && schemeEnd(resolved) >= 0 ? "./" + resolved : resolved;
     }
 
     /**
@@ -226,8 +228,10 @@ public class AbsoluteIri {
         // iri refers to root
         int start = getAuthorityStart(iri);
         if (start == -1) {
-            int end = iri.indexOf('/');
-            return end != -1 ? iri.substring(0, end) : iri;
+            if (schemeEnd(iri) < 0) {
+                return "";
+            }
+            return iri.substring(0, firstDelimiter(iri, 0));
         }
         return iri.substring(0, firstDelimiter(iri, start));
     }
