@@ -9,6 +9,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Breaking changes
 
+- With the default JDK regular expression engine, `\p{Alpha}` now matches every alphabetic character, as ECMA-262 defines it, also inside a character class and negated as `\P{Alpha}`. Before, it was the JDK's POSIX class, which matches only `[a-zA-Z]`, so a pattern such as `^\p{Alpha}+$` now also accepts `é` and Cyrillic letters that look like Latin ones. Use `[a-zA-Z]` to restrict a value to ASCII letters.
 - `JSON_PATH` instance and evaluation locations now escape literal backslashes and control characters in quoted names. For example, a key containing a backslash followed by b now appears as `$['a\\b']` instead of `$['a\b']`. Regenerate stored paths where possible because an old backslash sequence can be interpreted as an escape, and raw control characters are rejected. Unpaired surrogates appear as Unicode escapes in diagnostics and remain invalid for conversion. Converting a JSONPath now uses the same visible control escapes as `JSON_POINTER` and rejects selectors that cannot identify one location. See [#1406](https://github.com/networknt/json-schema-validator/issues/1406).
 - `uri-template` limits literals to the characters RFC 6570 section 2.1 allows. A space or a backslash (`a b`, `a\b`), C1 control characters, lone surrogates, noncharacters, U+FFF0 to U+FFFD and U+E0000 to U+E0FFF are now rejected in a literal; 2.0.8 and earlier accepted any character other than ASCII controls and ``" ' < > ^ ` { | }``. An apostrophe (`a'b`) is now accepted, as in the JSON-Schema-Test-Suite. The vendored `uri-template.json` suite files are updated to the current JSON-Schema-Test-Suite. [#1387](https://github.com/networknt/json-schema-validator/pull/1387), porting [#1385](https://github.com/networknt/json-schema-validator/pull/1385) and [#1275](https://github.com/networknt/json-schema-validator/pull/1275)
 - `hostname` rejects names longer than 253 characters. [#1377](https://github.com/networknt/json-schema-validator/pull/1377)
@@ -32,6 +33,12 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- With the default JDK regular expression engine, `\p{Cased_Letter}`, and long general category names that are negated (`\P{Letter}`) or used inside a character class (`[\p{Letter}]`), work in `pattern` and `patternProperties`. In 2.0.8, a schema that used them failed to load. [#1410](https://github.com/networknt/json-schema-validator/issues/1410), [#1411](https://github.com/networknt/json-schema-validator/pull/1411)
+- With the default JDK regular expression engine, more ECMA-262 Unicode property names work in `pattern` and `patternProperties`; before, a schema that used them failed to load. `\p{Alpha}` is listed under Breaking changes. [#1410](https://github.com/networknt/json-schema-validator/issues/1410)
+  - The long general category names in the `gc=` and `General_Category=` forms, such as `\p{gc=Letter}`.
+  - `Nonspacing_Mark`, `Spacing_Mark`, `Decimal_Number`, `Combining_Mark`, `punct` and `cntrl`.
+  - `Alphabetic`, `White_Space`, `WSpace`, `space`, `Assigned` and `Any`.
+  - `Non_Spacing_Mark`, `Spacing_Combining_Mark` and `Decimal_Digit_Number` are not ECMA-262 names. They still work on their own but are deprecated: use `Nonspacing_Mark`, `Spacing_Mark` and `Decimal_Number` instead.
 - `uri-template` no longer throws `StackOverflowError` on long templates, such as a 5,000-character literal or an expression with a 1,000-character variable name. Runs of literal and variable-name characters are matched without recursion. [#1387](https://github.com/networknt/json-schema-validator/pull/1387)
 - Prevent descendant discriminator state from leaking between `oneOf` and `anyOf` branches in OpenAPI 3.0 and 3.1. [#1378](https://github.com/networknt/json-schema-validator/issues/1378)
 
