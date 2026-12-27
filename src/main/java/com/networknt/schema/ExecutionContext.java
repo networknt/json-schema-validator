@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
+import com.networknt.schema.annotation.Annotation;
 import com.networknt.schema.annotation.Annotations;
 import com.networknt.schema.keyword.DiscriminatorState;
 import com.networknt.schema.regex.RegexStepBudget;
@@ -269,7 +270,7 @@ public class ExecutionContext {
     private WalkConfig walkConfig = null;
     private CollectorContext collectorContext = null;
 
-    private Annotations annotations = null;
+    private EvaluationAnnotations annotations = null;
 //    private InstanceResults instanceResults = null;
     private List<Error> errors = new ArrayList<>();
 
@@ -458,10 +459,42 @@ public class ExecutionContext {
         this.executionConfig = executionConfig;
     }
 
+    // Keep insertion order across instance locations without changing the output map.
+    // Successful children remain pending until their enclosing schemas have succeeded.
+    private static final class EvaluationAnnotations extends Annotations {
+        private final List<Annotation> pending = new ArrayList<>();
+
+        @Override
+        public void put(Annotation annotation) {
+            super.put(annotation);
+            pending.add(annotation);
+        }
+    }
+
+    int annotationMark() {
+        return annotations == null ? 0 : annotations.pending.size();
+    }
+
+    void finishAnnotations(int mark, boolean valid) {
+        if (annotations == null) {
+            return;
+        }
+        List<Annotation> pending = annotations.pending;
+        if (!valid) {
+            // A failed child is removed here, so a failed ancestor never revisits it.
+            while (pending.size() > mark) {
+                pending.remove(pending.size() - 1).setValid(false);
+            }
+        }
+        if (evaluationSchema.isEmpty()) {
+            pending.clear();
+        }
+    }
+
     public Annotations getAnnotations() {
         checkEvaluationAborted();
         if (this.annotations == null) {
-            this.annotations = new Annotations();
+            this.annotations = new EvaluationAnnotations();
         }
         return annotations;
     }
