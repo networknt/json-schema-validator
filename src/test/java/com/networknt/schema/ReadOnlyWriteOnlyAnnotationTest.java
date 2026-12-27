@@ -144,9 +144,8 @@ class ReadOnlyWriteOnlyAnnotationTest {
     }
 
     /**
-     * A fail-fast error aborts validation before the failed schema drops its
-     * annotations. The unit that carries the error must still be reported invalid,
-     * and the annotation that would otherwise be valid must be reported as dropped.
+     * A fail-fast error must leave the property unit invalid and its annotation
+     * dropped in both list and hierarchical output.
      */
     @ParameterizedTest
     @ValueSource(strings = { READ_ONLY, WRITE_ONLY })

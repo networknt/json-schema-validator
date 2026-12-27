@@ -104,9 +104,8 @@ public class OutputUnitData {
                             annotationSchemaLocation, annotation.getInstanceLocation());
 //                    boolean validResult = executionContext.getInstanceResults().isValid(annotation.getInstanceLocation(),
 //                            annotation.getEvaluationPath());
-                    // A fail-fast error aborts before the schema marks its annotations invalid,
-                    // so an annotation can still be valid in a unit that already has errors.
-                    // Never turn a unit with errors back to valid; its annotations are dropped.
+                    // Schema evaluation drops annotations on failure, including fail-fast.
+                    // As a safeguard, errors always take precedence over annotation validity.
                     boolean validResult = annotation.isValid() && !errors.containsKey(key);
                     valid.put(key, validResult);
                     if (validResult) {
