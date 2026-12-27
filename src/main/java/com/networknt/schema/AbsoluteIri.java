@@ -149,29 +149,61 @@ public class AbsoluteIri {
             start = base.lastIndexOf(':', firstDelimiter(base, 0)) + 1;
         }
 
-        // Only path-relative references process dot segments in the base directory.
-        // Keep the root and its separator outside the segments that ".." can remove.
-        int root = base.startsWith("/", start) ? start + 1 : start;
-        int directoryEnd = Math.max(root, base.lastIndexOf('/') + 1);
-        StringBuilder result = new StringBuilder(base.substring(0, root));
-        String[] segments = Strings.split(base.substring(root, directoryEnd) + path, '/');
+        // Cancel segments in the reference first. A sibling lookup must retain
+        // the literal base directory, including any dot segments in its resource key.
+        StringBuilder tail = new StringBuilder();
+        int parents = 0;
+        String[] segments = Strings.split(path, '/');
         for (int i = 0; i < segments.length; i++) {
             String segment = segments[i];
             if ("..".equals(segment)) {
-                if (result.length() > root) {
-                    int previous = result.lastIndexOf("/", result.length() - 2);
-                    result.setLength(Math.max(root, previous + 1));
+                if (tail.length() == 0) {
+                    parents++;
+                } else {
+                    tail.setLength(tail.lastIndexOf("/", tail.length() - 2) + 1);
                 }
             } else if (!".".equals(segment)) {
-                result.append(segment);
+                tail.append(segment);
                 if (i < segments.length - 1) {
-                    result.append('/');
+                    tail.append('/');
                 }
             }
         }
-        // A relative first segment containing a colon would be mistaken for a scheme.
+
+        boolean rooted = base.startsWith("/", start);
+        int root = rooted ? start + 1 : start;
+        StringBuilder result = resolveDirectory(base, root, rooted, parents);
+        result.append(tail);
+
+        // Do not let an empty segment introduce an authority or a colon introduce a scheme.
+        if (authority < 0 && result.indexOf("//", start) == start) {
+            result.insert(start, "/.");
+        }
         String resolved = result.toString();
         return root == 0 && schemeEnd(resolved) >= 0 ? "./" + resolved : resolved;
+    }
+
+    private static StringBuilder resolveDirectory(String base, int root, boolean rooted, int parents) {
+        int end = Math.max(root, base.lastIndexOf('/') + 1);
+        // Only interpret a base segment when a parent step reaches it. Crossing
+        // an existing ".." requires one more step, while "." consumes none.
+        while (parents > 0 && end > root) {
+            int previous = Math.max(root, base.lastIndexOf('/', end - 2) + 1);
+            String segment = base.substring(previous, end - 1);
+            if ("..".equals(segment)) {
+                parents++;
+            } else if (!".".equals(segment)) {
+                parents--;
+            }
+            end = previous;
+        }
+        StringBuilder directory = new StringBuilder(base.substring(0, end));
+        if (!rooted) {
+            for (int i = 0; i < parents; i++) {
+                directory.append("../");
+            }
+        }
+        return directory;
     }
 
     /**
