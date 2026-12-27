@@ -15,14 +15,17 @@
  */
 package com.networknt.schema.regex;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
@@ -150,6 +153,15 @@ class JDKRegularExpressionTest {
         ASCII_HEX_DIGIT_REJECTS_FULLWIDTH("^\\p{ASCII_Hex_Digit}$", "\uFF21", false),
         ASCII_HEX_DIGIT_REJECTS_G("^\\p{ASCII_Hex_Digit}$", "g", false),
         AHEX("^\\p{AHex}+$", "beef", true),
+        HEX_DIGIT("^\\p{Hex_Digit}+$", "09AFaf\uFF10\uFF19\uFF21\uFF26\uFF41\uFF46", true),
+        HEX_ALIAS("^\\p{Hex}$", "\uFF21", true),
+        HEX_REJECTS_OTHER_DIGITS("^\\p{Hex_Digit}$", "\u0661", false),
+        HEX_REJECTS_FULLWIDTH_G("^\\p{Hex}$", "\uFF27", false),
+        NEGATED_HEX("^\\P{Hex}+$", "G\u0661", true),
+        HEX_IN_CLASS("^[x\\p{Hex}]+$", "x\uFF10", true),
+        NEGATED_HEX_IN_CLASS("^[\\P{Hex_Digit}]$", "A", false),
+        HEX_IN_NEGATED_CLASS("^[^\\p{Hex_Digit}]$", "\uFF46", false),
+        NEGATED_HEX_IN_NEGATED_CLASS("^[^\\P{Hex}]$", "\uFF26", true),
         WHITE_SPACE("^\\p{White_Space}+$", " \u00A0\u2003", true),
         WHITE_SPACE_REJECTS_LETTER("^\\p{White_Space}+$", " a", false),
         SPACE("^\\p{space}+$", "\u00A0", true),
@@ -186,6 +198,68 @@ class JDKRegularExpressionTest {
             assertTrue(regex.matches(input.input));
         } else {
             assertFalse(regex.matches(input.input));
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "Hex, p, true", "Hex, P, false",
+            "Hex_Digit, p, true", "Hex_Digit, P, false"
+    })
+    void hexPropertyWithSurroundingCharacters(String name, String kind, boolean positive) {
+        String property = "\\" + kind + "{" + name + "}";
+        RegularExpression alone = new JDKRegularExpression("^" + property + "$");
+        RegularExpression union = new JDKRegularExpression("^[x" + property + "y]$");
+        RegularExpression negated = new JDKRegularExpression("^[^x" + property + "y]$");
+        for (String value : new String[] { "0", "F", "a", "\uFF10", "\uFF21", "\uFF46",
+                "x", "y", "z", "\u0661", "\uD83D\uDE00" }) {
+            boolean hex = "0Fa\uFF10\uFF21\uFF46".contains(value);
+            boolean matches = hex == positive;
+            boolean inUnion = matches || "x".equals(value) || "y".equals(value);
+            assertEquals(matches, alone.matches(value), value);
+            assertEquals(inUnion, union.matches(value), value);
+            assertEquals(!inUnion, negated.matches(value), value);
+        }
+    }
+
+    @Test
+    void hexPropertyCannotEndARange() {
+        assertThrows(PatternSyntaxException.class, () -> new JDKRegularExpression("[x-\\p{Hex}]"));
+        assertThrows(PatternSyntaxException.class, () -> new JDKRegularExpression("[^a-\\P{Hex_Digit}]"));
+    }
+
+    @Test
+    void literalHyphenBeforeHexPropertyIsValid() {
+        assertTrue(new JDKRegularExpression("[-\\p{Hex}]").matches("-"));
+        assertTrue(new JDKRegularExpression("[^-\\p{Hex}]").matches("G"));
+        assertTrue(new JDKRegularExpression("[a-z-\\p{Hex_Digit}]").matches("\uFF21"));
+        assertTrue(new JDKRegularExpression("[x\\-\\P{Hex}]").matches("-"));
+        assertTrue(new JDKRegularExpression("x-\\p{Hex}").matches("x-F"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "Emoji, Emoji, 1F600",
+            "Emoji_Presentation, EPres, 1F600",
+            "Emoji_Modifier, EMod, 1F3FB",
+            "Emoji_Modifier_Base, EBase, 1F44D",
+            "Emoji_Component, EComp, 200D",
+            "Extended_Pictographic, ExtPict, 1F600"
+    })
+    void emojiFollowsJdkSupport(String property, String alias, String codePoint) {
+        try {
+            Pattern.compile("\\p{Is" + property + "}");
+        } catch (PatternSyntaxException unsupported) {
+            assertThrows(PatternSyntaxException.class, () -> new JDKRegularExpression("\\p{" + property + "}"));
+            assertThrows(PatternSyntaxException.class, () -> new JDKRegularExpression("\\p{" + alias + "}"));
+            return;
+        }
+        String sample = new String(Character.toChars(Integer.parseInt(codePoint, 16)));
+        for (String name : new String[] { property, alias }) {
+            RegularExpression emoji = new JDKRegularExpression("^\\p{" + name + "}$");
+            assertTrue(emoji.matches(sample));
+            assertFalse(emoji.matches("A"));
+            assertFalse(new JDKRegularExpression("^[\\P{" + name + "}]$").matches(sample));
         }
     }
 
