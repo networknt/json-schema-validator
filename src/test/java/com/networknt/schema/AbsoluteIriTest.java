@@ -77,6 +77,18 @@ class AbsoluteIriTest {
         "https://b.com/d/x.json?v=1#old, '', https://b.com/d/x.json?v=1",
         "https://b.com/d/x.json, sub//child.json, https://b.com/d/sub//child.json",
         "urn:example:main, child, urn:example:child",
+        "urn:example:schemas/main.json, ../child.json, urn:example:child.json",
+        "custom:classpath:dir/main.json, ../child.json, custom:classpath:child.json",
+        "custom:classpath:dir/a:b/main.json, ../../child.json, custom:classpath:child.json",
+        "main.json, /child.json, /child.json",
+        "dir/main.json, /child.json, /child.json",
+        "https://b.com/a/b/../main.json, ../child.json, https://b.com/child.json",
+        "https://b.com/a/b/./main.json, ../child.json, https://b.com/a/child.json",
+        "https://b.com/a/../main.json, child.json, https://b.com/child.json",
+        "main.json, ./a:b.json, ./a:b.json",
+        "dir/main.json, ../a:b.json, ./a:b.json",
+        "dir/main.json, ./a:b.json, dir/a:b.json",
+        "https://b.com/main.json?v=1, ?v=2, https://b.com/main.json?v=2",
         "file:///main.json, ../child.json, file:///child.json",
         "classpath:dir/main.json, ../child.json, classpath:child.json"
     })
