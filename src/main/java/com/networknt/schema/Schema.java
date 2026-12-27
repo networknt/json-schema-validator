@@ -630,10 +630,12 @@ public class Schema implements Validator {
         if (this.unevaluatedItemsPresent) {
             executionContext.unevaluatedItemsPresent = this.unevaluatedItemsPresent;
         }
+        List<Error> enclosingErrors = executionContext.evaluationErrors;
         int annotationMark = executionContext.annotationMark();
         boolean valid = false;
         try {
-            int currentErrors = executionContext.getErrors().size();
+            executionContext.evaluationErrors = executionContext.getErrors();
+            int currentErrors = executionContext.evaluationErrors.size();
             // Indexed loop: a for-each over the unmodifiable validators list allocates two
             // iterators on every schema evaluation, which adds up on large instances.
             for (int i = 0, size = validators.size(); i < size; i++) {
@@ -656,6 +658,7 @@ public class Schema implements Validator {
             throw failure;
         } finally {
             executionContext.evaluationSchema.removeLast();
+            executionContext.evaluationErrors = enclosingErrors;
             executionContext.finishAnnotations(annotationMark, valid);
             executionContext.unevaluatedPropertiesPresent = unevaluatedPropertiesPresent;
             executionContext.unevaluatedItemsPresent = unevaluatedItemsPresent;
@@ -1196,12 +1199,13 @@ public class Schema implements Validator {
     }
 
     private static void handleFailFast(ExecutionContext context, FailFastAssertionException failure) {
-        // Nested calls share the enclosing evaluation's error list. Only the
-        // outermost formatter may replace it, after all keyword scopes unwind.
-        if (!context.evaluationSchema.isEmpty()) {
+        if (context.evaluationSchema.isEmpty()) {
+            context.setErrors(new ArrayList<>(failure.getErrors()));
+        } else if (context.getErrors() == context.evaluationErrors) {
+            // A shared failure belongs to the enclosing evaluation. A keyword
+            // with a private list can instead format the error already in it.
             throw failure;
         }
-        context.setErrors(new ArrayList<>(failure.getErrors()));
     }
 
     /**
@@ -1603,10 +1607,12 @@ public class Schema implements Validator {
         if (this.unevaluatedItemsPresent) {
             executionContext.unevaluatedItemsPresent = this.unevaluatedItemsPresent;
         }
+        List<Error> enclosingErrors = executionContext.evaluationErrors;
         int annotationMark = executionContext.annotationMark();
         boolean valid = false;
         try {
             List<Error> keywordErrors = executionContext.getErrors();
+            executionContext.evaluationErrors = keywordErrors;
             int currentErrors = keywordErrors.size();
             // Indexed loop, as in validate: avoids two iterator allocations per walked schema.
             for (int i = 0, size = validators.size(); i < size; i++) {
@@ -1651,6 +1657,7 @@ public class Schema implements Validator {
             throw failure;
         } finally {
             executionContext.evaluationSchema.removeLast();
+            executionContext.evaluationErrors = enclosingErrors;
             executionContext.finishAnnotations(annotationMark, valid);
             executionContext.unevaluatedPropertiesPresent = unevaluatedPropertiesPresent;
             executionContext.unevaluatedItemsPresent = unevaluatedItemsPresent;

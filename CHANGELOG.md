@@ -65,6 +65,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- Nested `validate` and `walk` calls using the same execution context now preserve the caller's evaluation path even when execution limits and fail-fast are disabled. [#1388](https://github.com/networknt/json-schema-validator/pull/1388)
 - Validation and validating walks now mark annotations from failed schemas as dropped at descendant properties and array items. For example, only matching `oneOf` and `anyOf` branches contribute valid child annotations. [#1438](https://github.com/networknt/json-schema-validator/issues/1438)
 - With the read-only or write-only policy enabled, `required`, `dependentRequired` and array-valued `dependencies` now allow omission of forbidden properties across `$ref` and `allOf` and in `anyOf`, selected `then` or `else` branches and schema dependencies. `oneOf` branches still test presence without inheriting outer exemptions. Direct `required` exemptions in older dialects are preserved. [#1439](https://github.com/networknt/json-schema-validator/issues/1439)
 - The default JDK regex engine now supports `\p{Hex_Digit}` and `\p{Hex}` in `pattern` and `patternProperties`, including fullwidth hexadecimal characters. It also translates Unicode emoji properties and their aliases when the runtime supports them. See the [JDK Unicode property limitations](doc/ecma-262.md#unicode-properties-in-the-jdk-engine) and [#1447](https://github.com/networknt/json-schema-validator/issues/1447).

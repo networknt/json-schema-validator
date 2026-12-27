@@ -28,6 +28,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import tools.jackson.databind.JsonNode;
+
+import com.networknt.schema.dialect.Dialect;
+import com.networknt.schema.dialect.Dialects;
+import com.networknt.schema.keyword.AbstractKeyword;
+import com.networknt.schema.keyword.BaseKeywordValidator;
+import com.networknt.schema.keyword.KeywordValidator;
+import com.networknt.schema.path.NodePath;
 import com.networknt.schema.walk.KeywordWalkHandler;
 import com.networknt.schema.walk.WalkEvent;
 import com.networknt.schema.walk.WalkFlow;
@@ -91,6 +99,47 @@ class NestedFailFastTest {
         assertEquals(1, errors.size());
         assertEquals("const", errors.get(0).getKeyword());
         assertEquals("/properties/x/const", errors.get(0).getEvaluationPath().toString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "boolean", "flag", "walkFailFast", "validate", "walk" })
+    void customKeywordCanTestASubschemaWithPrivateErrors(String format) {
+        Schema probe = REGISTRY.getSchema("{\"const\":1}");
+        List<Boolean> matches = new ArrayList<>();
+        AbstractKeyword keyword = new AbstractKeyword("probe") {
+            @Override
+            public KeywordValidator newValidator(SchemaLocation location, JsonNode value, Schema parent,
+                    SchemaContext schemaContext) {
+                return new BaseKeywordValidator(this, value, location, parent, schemaContext) {
+                    @Override
+                    public void validate(ExecutionContext context, JsonNode node, JsonNode root, NodePath path) {
+                        List<Error> original = context.getErrors();
+                        List<Error> temporary = new ArrayList<>();
+                        context.setErrors(temporary);
+                        try {
+                            boolean matched = switch (format) {
+                                case "boolean" -> probe.validate(context, node, OutputFormat.BOOLEAN);
+                                case "flag" -> probe.validate(context, node, OutputFormat.FLAG).isValid();
+                                case "validate" -> probe.validate(context, node, OutputFormat.DEFAULT).isEmpty();
+                                case "walk" -> probe.walk(context, node, true).getErrors().isEmpty();
+                                case "walkFailFast" -> probe.walk(context, node, OutputFormat.DEFAULT, true,
+                                        c -> c.setFailFast(true)).isEmpty();
+                                default -> throw new AssertionError(format);
+                            };
+                            matches.add(matched);
+                            assertSame(temporary, context.getErrors());
+                            assertEquals("/probe/const", temporary.get(0).getEvaluationPath().toString());
+                        } finally {
+                            context.setErrors(original);
+                        }
+                    }
+                };
+            }
+        };
+        Dialect dialect = Dialect.builder(Dialects.getDraft202012()).keyword(keyword).build();
+        Schema schema = SchemaRegistry.withDialect(dialect).getSchema("{\"probe\":true}", InputFormat.JSON);
+        assertTrue(schema.validate("0", InputFormat.JSON).isEmpty());
+        assertEquals(List.of(false), matches);
     }
 
     @ParameterizedTest

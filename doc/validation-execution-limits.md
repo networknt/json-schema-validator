@@ -114,7 +114,7 @@ Step totals describe dispatch boundaries, not CPU instructions or allocated erro
 
 Mutable accounting belongs to `ExecutionContext`, not a cached schema, registry, static field, or thread-local. A shared schema can run concurrently with separate contexts; each context is confined to one execution at a time.
 
-Nested references, applicators, and listeners using the same context share an active limited execution. During that execution, reentrant convenience calls retain the caller's evaluation path rather than resetting it. Unlimited convenience calls retain their legacy root-path initialization. A callback creating a different context starts an independent execution.
+Nested references, applicators, and listeners using the same context share the active execution and any configured limits. Nested calls to `validate` and `walk` retain the caller's evaluation path even when limits and fail-fast are disabled. Only the outermost call initializes the path at the root. A callback creating a different context starts an independent execution.
 
 Normal completion and ordinary fail-fast unwinding release accounting so a subsequent independent call gets a fresh budget. This does not change existing requirements for managing retained errors and annotations when reusing a context.
 
