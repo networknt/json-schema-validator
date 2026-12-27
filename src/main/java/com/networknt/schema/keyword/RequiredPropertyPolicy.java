@@ -52,7 +52,7 @@ final class RequiredPropertyPolicy {
             keywords.next(); // The current required/dependency keyword.
             while (schemas.hasNext() && keywords.hasNext()) {
                 Schema parent = schemas.next();
-                if (!appliesToSameObject(keywords.next(), parent, current)) {
+                if (!inheritsOuterPolicy(keywords.next(), parent, current)) {
                     break;
                 }
                 pending.add(parent);
@@ -62,14 +62,15 @@ final class RequiredPropertyPolicy {
         return pending;
     }
 
-    private static boolean appliesToSameObject(Object keyword, Schema parent, Schema child) {
+    private static boolean inheritsOuterPolicy(Object keyword, Schema parent, Schema child) {
         // IfValidator evaluates all three schemas under "if". Inherit for then and
         // else, but let the condition itself test actual presence, just like not.
         if ("if".equals(keyword)) {
             return parent.getSchemaNode().get("if") != child.getSchemaNode();
         }
+        // oneOf counts matching branches. An outer exemption could make a second branch match.
         return "$ref".equals(keyword) || "allOf".equals(keyword) || "anyOf".equals(keyword)
-                || "oneOf".equals(keyword) || "dependentSchemas".equals(keyword) || "dependencies".equals(keyword);
+                || "dependentSchemas".equals(keyword) || "dependencies".equals(keyword);
     }
 
     // Descend only through unconditional applicators, never into sibling alternatives.

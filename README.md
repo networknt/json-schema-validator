@@ -560,8 +560,10 @@ The following is sample output from the Hierarchical format.
 | `writeOnly` | When enabled, rejects supplied properties marked `writeOnly: true` and permits their omission from `required`, `dependentRequired` and array-valued `dependencies`. | `null` |
 
 The read-only and write-only policies follow `$ref` and `allOf` on the object and its properties.
-Active alternatives, schema dependencies and selected `then` or `else` branches inherit restrictions from the same object.
-A restriction in another alternative does not apply. Conditions and `not` can still test actual property presence.
+Branches of `anyOf`, schema dependencies and selected `then` or `else` branches inherit restrictions from the same object.
+A restriction in another alternative does not apply. The `if` condition, `not` and `oneOf` branches still test property presence without inheriting outer exemptions.
+For example, if `oneOf` requires either a read-only `id` or a `name`, sending just `name` matches exactly one branch.
+A branch that requires `id` still needs it even if it is the only viable branch.
 
 For compatibility, `required` also honors direct property flags in Draft 4 and 6 and beside `$ref` in Draft 7 and OpenAPI 3.0.
 With `preloadSchema(false)`, checking a missing property can load a referenced schema. If resolution fails, that reference grants no exemption.

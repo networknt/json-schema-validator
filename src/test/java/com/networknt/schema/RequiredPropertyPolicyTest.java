@@ -142,7 +142,6 @@ class RequiredPropertyPolicyTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "\"anyOf\":[{\"required\":[\"id\"]},false]",
-            "\"oneOf\":[false,{\"required\":[\"id\"]}]",
             "\"if\":true,\"then\":{\"required\":[\"id\"]}",
             "\"if\":false,\"else\":{\"required\":[\"id\"]}",
             "\"dependentSchemas\":{\"a\":{\"required\":[\"id\"]}}"
@@ -152,6 +151,24 @@ class RequiredPropertyPolicyTest {
         assertFalse(validate(schema, "{\"a\":1}", false, false).isEmpty());
         assertTrue(validate(schema, "{\"a\":1}", true, false).isEmpty());
         assertFalse(validate(schema, "{\"a\":1,\"id\":2}", true, false).isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "readOnly", "writeOnly" })
+    void oneOfCountsBranchesUsingActualPropertyPresence(String policy) {
+        boolean read = "readOnly".equals(policy);
+        Schema schema = REGISTRY.getSchema("{\"properties\":{\"id\":{\"" + policy + "\":true}},"
+                + "\"oneOf\":[{\"required\":[\"id\"]},{\"required\":[\"name\"]}]}");
+        assertTrue(validate(schema, "{\"name\":\"x\"}", read, !read).isEmpty());
+        assertFalse(validate(schema, "{}", read, !read).isEmpty());
+        assertFalse(validate(schema, "{\"id\":1}", read, !read).isEmpty());
+    }
+
+    @Test
+    void oneOfWithOnlyOneViableBranchStillTestsPresence() {
+        Schema schema = REGISTRY.getSchema("{\"properties\":{\"id\":{\"readOnly\":true}},"
+                + "\"oneOf\":[false,{\"required\":[\"id\"]}]}");
+        assertFalse(validate(schema, "{}", true, false).isEmpty());
     }
 
     @Test
