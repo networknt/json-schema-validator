@@ -53,7 +53,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 - `patternProperties` and `additionalProperties` throw a `SchemaException` naming the pattern, as `pattern` does, instead of a `StackOverflowError` when a property name overflows the stack during regular expression matching and `maxRegexSteps` is not set. [#1428](https://github.com/networknt/json-schema-validator/issues/1428)
 - `patternProperties` no longer throws a `NullPointerException` for a matching property when the subschema has an `$id`.
 - Prevent descendant discriminator state from leaking between `oneOf` and `anyOf` branches in OpenAPI 3.0 and 3.1. [#1378](https://github.com/networknt/json-schema-validator/issues/1378)
-- With the default JDK regular expression engine, more ECMA-262 Unicode property names work in `pattern` and `patternProperties`; before, a schema that used them failed to load. `\p{Alpha}` is listed under Breaking changes. [#1410](https://github.com/networknt/json-schema-validator/issues/1410)
+- With the default JDK regular expression engine, more ECMA-262 Unicode property names work in `pattern` and `patternProperties`; before, a schema that used them failed to load. `\p{Alpha}`, `\p{Lower}` and `\p{Upper}` are listed under Breaking changes. [#1410](https://github.com/networknt/json-schema-validator/issues/1410)
   - The long general category names in the `gc=` and `General_Category=` forms, such as `\p{gc=Letter}`.
   - `Nonspacing_Mark`, `Spacing_Mark`, `Decimal_Number`, `Combining_Mark`, `punct` and `cntrl`.
   - `Alphabetic`, `White_Space`, `WSpace`, `space`, `Assigned` and `Any`.
