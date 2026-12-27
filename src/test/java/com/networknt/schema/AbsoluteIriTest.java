@@ -18,6 +18,8 @@ package com.networknt.schema;
 import static org.junit.jupiter.api.Assertions.*;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class AbsoluteIriTest {
 
@@ -55,6 +57,76 @@ class AbsoluteIriTest {
     void relativeColonAnchor() {
         AbsoluteIri iri = new AbsoluteIri("http://www.example.org/foo/bar.json");
         assertEquals("http://www.example.org/foo/test.json#foo:bar", iri.resolve("test.json#foo:bar").toString());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "main.json, child.json, child.json",
+        "/main.json, child.json, /child.json",
+        "dir/main.json, ../child.json, child.json",
+        "https://b.com/x.json?file=/a/x, y.json, https://b.com/y.json",
+        "https://b.com?v=1, y.json, https://b.com/y.json",
+        "https://b.com/d/x.json, y.json?p=a/../b, https://b.com/d/y.json?p=a/../b",
+        "https://b.com/d/e/main.json, ., https://b.com/d/e/",
+        "https://b.com/d/e/main.json, .., https://b.com/d/",
+        "https://b.com/d/x.json#/a/b, y.json#/a/../b, https://b.com/d/y.json#/a/../b",
+        "https://b.com/d/x.json?v=1, ?q=a/../b, https://b.com/d/x.json?q=a/../b",
+        "https://b.com/d/x.json?v=1#old, #new, https://b.com/d/x.json?v=1#new",
+        "https://b.com/d/x.json, sub/.?q=a/b, https://b.com/d/sub/?q=a/b",
+        "https://b.com/d/x.json, sub/.., https://b.com/d/",
+        "https://b.com/d/x.json?v=1#old, '', https://b.com/d/x.json?v=1",
+        "https://b.com/d/x.json, sub//child.json, https://b.com/d/sub//child.json",
+        "urn:example:main, child, urn:example:child",
+        "classpath:main.json, ../child.json, classpath:child.json",
+        "classpath:schema/main.json, ../../common/child.json, classpath:common/child.json",
+        "urn:example:main, ../child.json, urn:example:child.json",
+        "resource:dir/main.json, ../../child.json, resource:child.json",
+        "custom:classpath:dir/main.json, ../../child.json, custom:classpath:child.json",
+        "classpath:../dir/main.json, ../../child.json, classpath:../../child.json",
+        "/main.json, ../child.json, /child.json",
+        "urn:example:schemas/main.json, ../child.json, urn:example:child.json",
+        "custom:classpath:dir/main.json, ../child.json, custom:classpath:child.json",
+        "custom:classpath:dir/a:b/main.json, ../../child.json, custom:classpath:child.json",
+        "main.json, /child.json, /child.json",
+        "dir/main.json, /child.json, /child.json",
+        "https://b.com/a/b/../main.json, ../child.json, https://b.com/child.json",
+        "https://b.com/a/b/./main.json, ../child.json, https://b.com/a/child.json",
+        "https://b.com/a/../main.json, child.json, https://b.com/a/../child.json",
+        "https://b.com/a/../main.json, sub/../child.json, https://b.com/a/../child.json",
+        "https://b.com/a/../d/main.json, ../child.json, https://b.com/a/../child.json",
+        "https://b.com/a/../main.json, ../child.json, https://b.com/child.json",
+        "file:../schemas/main.json, child.json, file:../schemas/child.json",
+        "file:../schemas/main.json, ../../child.json, file:../../child.json",
+        "../shared/main.json, child.json, ../shared/child.json",
+        "main.json, ../child.json, ../child.json",
+        "classpath:../common/a.json, b.json, classpath:../common/b.json",
+        "jar:file:../p.jar!/s/main.json, child.json, jar:file:../p.jar!/s/child.json",
+        "classpath://schema/../common/a.json, b.json, classpath://schema/../common/b.json",
+        "/main.json, .//x/y.json, /.//x/y.json",
+        "file:/main.json, .//x/y.json, file:/.//x/y.json",
+        "https://b.com/main.json, .//x/y.json, https://b.com//x/y.json",
+        "main.json, ./a:b.json, ./a:b.json",
+        "dir/main.json, ../a:b.json, ./a:b.json",
+        "dir/main.json, ./a:b.json, dir/a:b.json",
+        "https://b.com/main.json?v=1, ?v=2, https://b.com/main.json?v=2",
+        "file:///main.json, ../child.json, file:///child.json",
+        "classpath:dir/main.json, ../child.json, classpath:child.json"
+    })
+    void resolveRelativeReference(String base, String reference, String expected) {
+        assertEquals(expected, AbsoluteIri.resolve(base, reference));
+    }
+
+    @Test
+    void emptyPathSegmentDoesNotIntroduceAuthority() {
+        AbsoluteIri child = AbsoluteIri.of("/main.json").resolve(".//x/y.json");
+        assertEquals("/z.json", child.resolve("/z.json").toString());
+    }
+
+    @Test
+    void resolveChildAgainstDirectoryId() {
+        AbsoluteIri base = AbsoluteIri.of("https://b.com/d/e/main.json");
+        assertEquals("https://b.com/d/e/child.json", base.resolve(".").resolve("child.json").toString());
+        assertEquals("https://b.com/d/child.json", base.resolve("..").resolve("child.json").toString());
     }
 
     @Test
