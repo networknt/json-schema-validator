@@ -158,19 +158,15 @@ public class AbsoluteIri {
         if (iri.startsWith("//")) {
             return 2;
         }
-        int end = schemeEnd(iri);
-        return end >= 0 && iri.startsWith("//", end + 1) ? end + 3 : -1;
+        // A loader may wrap another scheme, as in custom:https://host/path.
+        // Only consider "://" before the path, query or fragment begins.
+        int slash = firstDelimiter(iri, 0);
+        return slash > 0 && iri.startsWith("://", slash - 1) ? slash + 2 : -1;
     }
 
-    /**
-     * Returns the index of the first "/", "?" or "#" from the start of the authority.
-     *
-     * @param iri            to parse
-     * @param authorityStart the index of the authority
-     * @return the index where the authority ends
-     */
-    private static int getAuthorityEnd(String iri, int authorityStart) {
-        for (int x = authorityStart; x < iri.length(); x++) {
+    /** Returns the first slash, question mark or hash at or after start, or the length. */
+    private static int firstDelimiter(String iri, int start) {
+        for (int x = start; x < iri.length(); x++) {
             char ch = iri.charAt(x);
             if (ch == '/' || ch == '?' || ch == '#') {
                 return x;
@@ -209,7 +205,7 @@ public class AbsoluteIri {
             int end = iri.indexOf('/');
             return end != -1 ? iri.substring(0, end) : iri;
         }
-        return iri.substring(0, getAuthorityEnd(iri, start));
+        return iri.substring(0, firstDelimiter(iri, start));
     }
 
     /**

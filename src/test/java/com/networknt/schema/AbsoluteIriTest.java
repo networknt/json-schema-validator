@@ -246,6 +246,14 @@ class AbsoluteIriTest {
     }
 
     @Test
+    void wrappedSchemeKeepsAuthority() {
+        AbsoluteIri iri = AbsoluteIri.of("custom:https://host/a/main.json");
+        assertEquals("custom:https://host/b.json", iri.resolve("/b.json").toString());
+        assertEquals("custom:https://host/b.json", iri.resolve("../../b.json").toString());
+        assertEquals("custom://other/b.json", iri.resolve("//other/b.json").toString());
+    }
+
+    @Test
     void customScheme() {
         AbsoluteIri iri = AbsoluteIri.of("my_app://host/x.json");
         assertEquals("my_app", iri.getScheme());
