@@ -592,6 +592,8 @@ The following is sample output from the Hierarchical format.
 | `maxEvaluationSteps`          | Maximum admitted schema-entry and keyword-dispatch steps per validation or walk execution. Zero means unlimited; negative values are rejected. See [Validation execution limits](doc/validation-execution-limits.md). | `0` |
 | `maxEvaluationDepth`          | Maximum simultaneously active schema evaluation frames, including the root, references, and schema wrappers. Zero means unlimited; negative values are rejected. | `0` |
 
+Collecting annotations reports the schema values of `readOnly` and `writeOnly` independently of the execution policies.
+When a policy is enabled, only the boolean `false` disables its assertion, even if the schema uses a non-boolean value.
 The read-only and write-only policies follow `$ref` and `allOf` on the object and its properties.
 Branches of `anyOf`, schema dependencies and selected `then` or `else` branches inherit restrictions from the same object.
 A restriction in another alternative does not apply. The `if` condition, `not` and `oneOf` branches still test property presence without inheriting outer exemptions.

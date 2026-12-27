@@ -649,27 +649,30 @@ public class Schema implements Validator {
                 }
             }
             if (executionContext.getErrors().size() > currentErrors) {
-                // Failed with assertion set result and drop all annotations from this schema
-                // and all subschemas
-                List<Annotation> annotations = executionContext.getAnnotations().asMap().get(instanceLocation);
-                if (annotations != null) {
-                    for (Annotation annotation : annotations) {
-                        if (annotation.getEvaluationPath().startsWith(executionContext.getEvaluationPath())) {
-                            annotation.setValid(false);
-                        }
-                    }
-                }
-                
-                //executionContext.getInstanceResults().setResult(instanceLocation, getSchemaLocation(), executionContext.getEvaluationPath(), false);
+                dropAnnotations(executionContext, instanceLocation);
             }
         } catch (RuntimeException | java.lang.Error failure) {
             executionContext.preserveEvaluationAbort(failure);
+            if (failure instanceof FailFastAssertionException) {
+                dropAnnotations(executionContext, instanceLocation);
+            }
             throw failure;
         } finally {
             executionContext.evaluationSchema.removeLast();
             executionContext.unevaluatedPropertiesPresent = unevaluatedPropertiesPresent;
             executionContext.unevaluatedItemsPresent = unevaluatedItemsPresent;
             executionContext.exitEvaluation();
+        }
+    }
+
+    private static void dropAnnotations(ExecutionContext context, NodePath instanceLocation) {
+        List<Annotation> annotations = context.getAnnotations().asMap().get(instanceLocation);
+        if (annotations != null) {
+            for (Annotation annotation : annotations) {
+                if (annotation.getEvaluationPath().startsWith(context.getEvaluationPath())) {
+                    annotation.setValid(false);
+                }
+            }
         }
     }
 
@@ -1639,8 +1642,14 @@ public class Schema implements Validator {
                     }
                 }
             }
+            if (keywordErrors.size() > currentErrors) {
+                dropAnnotations(executionContext, instanceLocation);
+            }
         } catch (RuntimeException | java.lang.Error failure) {
             executionContext.preserveEvaluationAbort(failure);
+            if (failure instanceof FailFastAssertionException) {
+                dropAnnotations(executionContext, instanceLocation);
+            }
             throw failure;
         } finally {
             executionContext.evaluationSchema.removeLast();

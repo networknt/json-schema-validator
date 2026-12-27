@@ -39,19 +39,17 @@ public class ReadOnlyValidator extends BaseKeywordValidator {
     }
 
     boolean isRestricted(ExecutionConfig config) {
-        return Boolean.TRUE.equals(config.getReadOnly())
-                && (!getSchemaNode().isBoolean() || getSchemaNode().booleanValue());
+        return ReadOnlyWriteOnlyPolicy.asserts(config.getReadOnly(), getSchemaNode());
     }
 
     @Override
     public void validate(ExecutionContext executionContext, JsonNode node, JsonNode rootNode, NodePath instanceLocation) {
-        
         if (isRestricted(executionContext.getExecutionConfig())) {
             executionContext.addError(error().instanceNode(node).instanceLocation(instanceLocation)
-                    .evaluationPath(executionContext.getEvaluationPath()).locale(executionContext.getExecutionConfig().getLocale())
-                    .build());
+                    .evaluationPath(executionContext.getEvaluationPath())
+                    .locale(executionContext.getExecutionConfig().getLocale()).build());
         }
-        return;
+        putSchemaNodeAnnotation(executionContext, instanceLocation);
     }
 
 }
