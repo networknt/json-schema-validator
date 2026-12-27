@@ -135,6 +135,16 @@
                 "description": "element without unit",
                 "data": "P1",
                 "valid": false
+            },
+            {
+                "description": "years and days cannot appear without months",
+                "data": "P1Y2D",
+                "valid": false
+            },
+            {
+                "description": "hours and seconds cannot appear without minutes",
+                "data": "PT1H2S",
+                "valid": false
             }
         ]
     }
