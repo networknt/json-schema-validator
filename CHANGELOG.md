@@ -9,6 +9,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Breaking changes
 
+- With fail-fast enabled, a validating `walk` now returns the first validation error instead of throwing `FailFastAssertionException`. If you relied on catching that exception, check `result.getErrors().isEmpty()` before accepting the input. A nonempty list means validation failed. [#1388](https://github.com/networknt/json-schema-validator/pull/1388)
 - With the default JDK regular expression engine, `\p{Alpha}` now matches every alphabetic character, as ECMA-262 defines it, also inside a character class and negated as `\P{Alpha}`. Before, it was the JDK's POSIX class, which matches only `[a-zA-Z]`, so a pattern such as `^\p{Alpha}+$` now also accepts `é` and Cyrillic letters that look like Latin ones. Use `[a-zA-Z]` to restrict a value to ASCII letters.
 - With the default JDK regular expression engine, `\p{Lower}` and `\p{Upper}` now match every lowercase and uppercase character, as ECMA-262 defines them, also inside a character class and negated. Before, they were the JDK's POSIX classes, which match only `[a-z]` and `[A-Z]`, so `^\p{Upper}+$` now also accepts `É`, and `^\P{Lower}+$` no longer accepts `é`. Use `[a-z]` and `[A-Z]` for ASCII letters only. [#1441](https://github.com/networknt/json-schema-validator/issues/1441)
 - `JSON_PATH` instance and evaluation locations now escape literal backslashes and control characters in quoted names. For example, a key containing a backslash followed by b now appears as `$['a\\b']` instead of `$['a\b']`. Regenerate stored paths where possible because an old backslash sequence can be interpreted as an escape, and raw control characters are rejected. Unpaired surrogates appear as Unicode escapes in diagnostics and remain invalid for conversion. Converting a JSONPath now uses the same visible control escapes as `JSON_POINTER` and rejects selectors that cannot identify one location. See [#1406](https://github.com/networknt/json-schema-validator/issues/1406).
@@ -34,7 +35,6 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Changed
 
-- With fail-fast enabled, a validating `walk` now returns the first error like `validate` instead of throwing `FailFastAssertionException`. [#1388](https://github.com/networknt/json-schema-validator/pull/1388)
 - With fail-fast enabled, `validate` and validating walks now stop at the first applicable error for the following keywords.
   - `unevaluatedProperties` stops at the first failing property. Previously it could report several errors or lose the first error when a later keyword failed.
   - A failing `anyOf` returns only the first branch error. If a discriminator selects a failing branch, it returns that branch's first error.
