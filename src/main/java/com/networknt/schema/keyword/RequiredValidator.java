@@ -53,20 +53,7 @@ public class RequiredValidator extends BaseKeywordValidator implements KeywordVa
         for (String fieldName : fieldNames) {
             JsonNode propertyNode = node.get(fieldName);
 
-            if (propertyNode == null) {
-                Boolean readOnly = executionContext.getExecutionConfig().getReadOnly();
-                Boolean writeOnly = executionContext.getExecutionConfig().getWriteOnly();
-                if (Boolean.TRUE.equals(readOnly)) {
-                    JsonNode readOnlyNode = getFieldKeyword(fieldName, "readOnly");
-                    if (readOnlyNode != null && readOnlyNode.booleanValue()) {
-                        continue;
-                    }
-                } else if(Boolean.TRUE.equals(writeOnly)) {
-                    JsonNode writeOnlyNode = getFieldKeyword(fieldName, "writeOnly");
-                    if (writeOnlyNode != null && writeOnlyNode.booleanValue()) {
-                        continue;
-                    }
-                }
+            if (propertyNode == null && !RequiredPropertyPolicy.excludes(executionContext, parentSchema, fieldName)) {
                 /**
                  * Note that for the required validation the instanceLocation does not contain the missing property
                  * <p>
@@ -79,6 +66,11 @@ public class RequiredValidator extends BaseKeywordValidator implements KeywordVa
         }
     }
 
+    /**
+     * @deprecated Direct keyword lookup cannot account for references or composition.
+     * Retained for compatibility. Required validation uses the compiled property validators.
+     */
+    @Deprecated
     protected JsonNode getFieldKeyword(String fieldName, String keyword) {
         JsonNode propertiesNode = this.parentSchema.getSchemaNode().get("properties");
         if (propertiesNode != null) {

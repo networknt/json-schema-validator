@@ -556,8 +556,8 @@ The following is sample output from the Hierarchical format.
 | `locale`                      | The locale to use for generating messages in `Error`. Note that this value is copied from `SchemaRegistryConfig` for each execution.                                                                                            | `Locale.getDefault()` |
 | `failFast`                    | Whether to return failure immediately when an assertion is generated. Note that this value is copied from `SchemaRegistryConfig` for each execution but is automatically set to `true` for the Boolean and Flag output formats. | `false`               |
 | `formatAssertionsEnabled`     | The default is to generate format assertions from Draft 4 to Draft 7 and to only generate annotations from Draft 2019-09. Setting to `true` or `false` will override the default behavior.                                      | `null`                |
-| `readOnly`                    | Used to indicate that the property should not be sent as part of the request payload, but only in the response payload. This affects the `readOnly` keyword used for the OpenAPI dialect.                                       | `null`                |
-| `writeOnly`                   | Used to indicate that the property should not be sent as part of the response payload, but only in the request payload. This affects the `writeOnly` keyword used for the OpenAPI dialect.                                      | `null`                |
+| `readOnly` | When enabled, rejects supplied properties marked `readOnly: true` and permits their omission from `required`, `dependentRequired` and array-valued `dependencies`. The lookup follows `$ref` and `allOf` in the object and property schemas. | `null` |
+| `writeOnly` | When enabled, rejects supplied properties marked `writeOnly: true` and permits their omission from `required`, `dependentRequired` and array-valued `dependencies`. The lookup follows `$ref` and `allOf` in the object and property schemas. | `null` |
 
 ### Schema Registry Configuration
 
