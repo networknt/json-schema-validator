@@ -36,6 +36,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- A `$ref` or `$id` such as `//other.example/path` now inherits only the base scheme, so an HTTPS base resolves it to `https://other.example/path`. Relative references also resolve correctly against an empty authority, so `child.json` against `file:///main.json` gives `file:///child.json`. `AbsoluteIri.getScheme()` now returns an empty string for `dir/a:b.json`, where it previously returned `dir/a`. [#1405](https://github.com/networknt/json-schema-validator/pull/1405)
 - Nested `validate` and `walk` calls using the same execution context now preserve the caller's evaluation path even when fail-fast is disabled. [#1388](https://github.com/networknt/json-schema-validator/pull/1388)
 - Validation and validating walks now mark annotations from failed schemas as dropped at descendant properties and array items. For example, only matching `oneOf` and `anyOf` branches contribute valid child annotations. [#1438](https://github.com/networknt/json-schema-validator/issues/1438)
 - A validating `walk` now reports the same `unevaluatedProperties` and `unevaluatedItems` errors as `validate` when only a failed `anyOf` or `oneOf` branch evaluated a property or item. Previously accepted inputs can now fail a validating walk. [#1438](https://github.com/networknt/json-schema-validator/issues/1438)
