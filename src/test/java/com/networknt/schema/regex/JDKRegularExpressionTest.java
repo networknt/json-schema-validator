@@ -19,6 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.regex.PatternSyntaxException;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -93,6 +95,46 @@ class JDKRegularExpressionTest {
     enum CharacterClassInput {
         LETTER("\\p{Letter}", "hello", true),
         NUMBER("\\p{Number}", "1", true),
+        NONSPACING_MARK("^\\p{Nonspacing_Mark}$", "\u0301", true),
+        NONSPACING_MARK_REJECTS_LETTER("^\\p{Nonspacing_Mark}$", "a", false),
+        SPACING_MARK("^\\p{Spacing_Mark}$", "\u0903", true),
+        SPACING_MARK_REJECTS_NONSPACING_MARK("^\\p{Spacing_Mark}$", "\u0301", false),
+        DECIMAL_NUMBER("^\\p{Decimal_Number}+$", "123", true),
+        DECIMAL_NUMBER_REJECTS_LETTER_NUMBER("^\\p{Decimal_Number}$", "\u2160", false),
+        DEPRECATED_NON_SPACING_MARK("^\\p{Non_Spacing_Mark}$", "\u0301", true),
+        DEPRECATED_NON_SPACING_MARK_REJECTS_LETTER("^\\p{Non_Spacing_Mark}$", "a", false),
+        DEPRECATED_SPACING_COMBINING_MARK("^\\p{Spacing_Combining_Mark}$", "\u0903", true),
+        DEPRECATED_SPACING_COMBINING_MARK_REJECTS_NONSPACING_MARK("^\\p{Spacing_Combining_Mark}$", "\u0301", false),
+        DEPRECATED_DECIMAL_DIGIT_NUMBER("^\\p{Decimal_Digit_Number}+$", "123", true),
+        DEPRECATED_DECIMAL_DIGIT_NUMBER_REJECTS_LETTER_NUMBER("^\\p{Decimal_Digit_Number}$", "\u2160", false),
+        COMBINING_MARK("^\\p{Combining_Mark}$", "\u0301", true),
+        COMBINING_MARK_REJECTS_LETTER("^\\p{Combining_Mark}$", "a", false),
+        PUNCT("^\\p{punct}+$", "!?", true),
+        PUNCT_REJECTS_SYMBOL("^\\p{punct}$", "+", false),
+        CNTRL("^\\p{cntrl}$", "\u0007", true),
+        CNTRL_REJECTS_FORMAT("^\\p{cntrl}$", "\u200B", false),
+        GENERAL_CATEGORY_SHORT_NAME("^\\p{gc=Letter}+$", "abc", true),
+        GENERAL_CATEGORY_SHORT_NAME_REJECTS_DIGIT("^\\p{gc=Letter}+$", "a1", false),
+        GENERAL_CATEGORY_LONG_NAME("^\\p{General_Category=Decimal_Number}+$", "123", true),
+        GENERAL_CATEGORY_LONG_NAME_REJECTS_LETTER("^\\p{General_Category=Decimal_Number}+$", "12a", false),
+        ALPHABETIC("^\\p{Alphabetic}+$", "\u00E9a", true),
+        ALPHABETIC_REJECTS_DIGIT("^\\p{Alphabetic}+$", "a1", false),
+        ALPHA_IS_NOT_ASCII_ONLY("^\\p{Alpha}+$", "\u00E9a", true),
+        ALPHA_IN_CHARACTER_CLASS("^[\\p{Alpha}]$", "\u00E9", true),
+        ALPHA_IN_CHARACTER_CLASS_REJECTS_DIGIT("^[\\p{Alpha}]$", "1", false),
+        NOT_ALPHA("^\\P{Alpha}$", "1", true),
+        NOT_ALPHA_REJECTS_LETTER("^\\P{Alpha}$", "\u00E9", false),
+        NOT_ALPHA_IN_CHARACTER_CLASS_REJECTS_LETTER("^[\\P{Alpha}]$", "\u00E9", false),
+        NOT_GENERAL_CATEGORY_IN_CHARACTER_CLASS("^[\\P{gc=Letter}]$", "1", true),
+        NOT_GENERAL_CATEGORY_IN_CHARACTER_CLASS_REJECTS_LETTER("^[\\P{gc=Letter}]$", "a", false),
+        WHITE_SPACE("^\\p{White_Space}+$", " \u00A0\u2003", true),
+        WHITE_SPACE_REJECTS_LETTER("^\\p{White_Space}+$", " a", false),
+        SPACE("^\\p{space}+$", "\u00A0", true),
+        WSPACE("^\\p{WSpace}+$", "\u00A0", true),
+        ASSIGNED("^\\p{Assigned}$", "a", true),
+        ASSIGNED_REJECTS_UNASSIGNED("^\\p{Assigned}$", "\u0378", false),
+        ANY("^\\p{Any}+$", "a\n\u0378", true),
+        ANY_REJECTS_EMPTY("^\\p{Any}+$", "", false),
         LOWERCASE_LETTER("\\p{Lowercase_Letter}", "A", false),
         NOT_LETTER("^\\P{Letter}+$", "123", true),
         NOT_LETTER_REJECTS_LETTER("^\\P{Letter}+$", "a", false),
@@ -122,5 +164,17 @@ class JDKRegularExpressionTest {
         } else {
             assertFalse(regex.matches(input.input));
         }
+    }
+
+    @Test
+    void anyIsNotAGeneralCategory() {
+        assertThrows(PatternSyntaxException.class, () -> new JDKRegularExpression("^\\p{gc=Any}$"));
+    }
+
+    @Test
+    void alphaAsGeneralCategoryStillCompiles() {
+        RegularExpression regex = new JDKRegularExpression("^\\p{gc=Alpha}$");
+        assertTrue(regex.matches("a"));
+        assertFalse(regex.matches("1"));
     }
 }
