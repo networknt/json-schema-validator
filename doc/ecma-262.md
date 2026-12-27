@@ -43,14 +43,14 @@ As the implementations are used when validating regular expressions, using `form
 
 ### Unicode properties in the JDK engine
 
-For `pattern` and `patternProperties`, the default engine translates these ECMA-262 properties before compiling a regular expression.
+The default JDK engine translates some ECMA-262 property names in `pattern` and `patternProperties`. Examples include `Letter`, `Alpha`, `Lower` and `Upper`. These translations also apply to negated properties (`\P{...}`) and inside character classes.
 
 - `\p{Hex_Digit}` and `\p{Hex}` match the 22 ASCII hexadecimal characters and their 22 fullwidth equivalents. For ASCII only, use `\p{ASCII_Hex_Digit}` or `[0-9A-Fa-f]`.
-- `\p{Emoji}` works when the runtime supports `\p{IsEmoji}` (for example, JDK 25). On JDK 17 the pattern fails to compile.
+- Emoji properties work when the runtime supports the corresponding JDK property. JDK 25 supports `Emoji`, `Emoji_Presentation` (`EPres`), `Emoji_Modifier` (`EMod`), `Emoji_Modifier_Base` (`EBase`), `Emoji_Component` (`EComp`) and `Extended_Pictographic` (`ExtPict`). On JDK 17 these patterns fail to compile.
 
-Both translations also apply to negated properties (`\P{...}`) and inside character classes.
+Support is incomplete. For example, `Dash`, `Math`, `Cased` and `ID_Start` are unsupported on JDK 17 and 25. The engine also rejects `\p{Script_Extensions=Greek}` and its alias `\p{scx=Greek}`. Substituting `\p{Script=Greek}` would test only the primary script and could match a different set of characters.
 
-The JDK engine does not support `\p{Script_Extensions=Greek}` or its alias `\p{scx=Greek}`. These patterns fail to compile. The library leaves them unchanged because `\p{Script=Greek}` tests only the primary script and can match a different set of characters.
+For full ECMA-262 regular expression support, [configure GraalJS](#configuration-of-implementation).
 
 ## Configuration of implementation
 

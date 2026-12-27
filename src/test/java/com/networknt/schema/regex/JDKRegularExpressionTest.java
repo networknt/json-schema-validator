@@ -24,6 +24,7 @@ import java.util.regex.PatternSyntaxException;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
@@ -200,17 +201,44 @@ class JDKRegularExpressionTest {
     }
 
     @Test
-    void emojiFollowsJdkSupport() {
+    void hexPropertyCannotEndARange() {
+        assertThrows(PatternSyntaxException.class, () -> new JDKRegularExpression("[x-\\p{Hex}]"));
+        assertThrows(PatternSyntaxException.class, () -> new JDKRegularExpression("[^a-\\P{Hex_Digit}]"));
+    }
+
+    @Test
+    void literalHyphenBeforeHexPropertyIsValid() {
+        assertTrue(new JDKRegularExpression("[-\\p{Hex}]").matches("-"));
+        assertTrue(new JDKRegularExpression("[^-\\p{Hex}]").matches("G"));
+        assertTrue(new JDKRegularExpression("[a-z-\\p{Hex_Digit}]").matches("\uFF21"));
+        assertTrue(new JDKRegularExpression("[x\\-\\P{Hex}]").matches("-"));
+        assertTrue(new JDKRegularExpression("x-\\p{Hex}").matches("x-F"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "Emoji, Emoji, 1F600",
+            "Emoji_Presentation, EPres, 1F600",
+            "Emoji_Modifier, EMod, 1F3FB",
+            "Emoji_Modifier_Base, EBase, 1F44D",
+            "Emoji_Component, EComp, 200D",
+            "Extended_Pictographic, ExtPict, 1F600"
+    })
+    void emojiFollowsJdkSupport(String property, String alias, String codePoint) {
         try {
-            Pattern.compile("\\p{IsEmoji}");
+            Pattern.compile("\\p{Is" + property + "}");
         } catch (PatternSyntaxException unsupported) {
-            assertThrows(PatternSyntaxException.class, () -> new JDKRegularExpression("\\p{Emoji}"));
+            assertThrows(PatternSyntaxException.class, () -> new JDKRegularExpression("\\p{" + property + "}"));
+            assertThrows(PatternSyntaxException.class, () -> new JDKRegularExpression("\\p{" + alias + "}"));
             return;
         }
-        RegularExpression emoji = new JDKRegularExpression("^\\p{Emoji}$");
-        assertTrue(emoji.matches("\uD83D\uDE00"));
-        assertFalse(emoji.matches("A"));
-        assertFalse(new JDKRegularExpression("^[\\P{Emoji}]$").matches("\uD83D\uDE00"));
+        String sample = Character.toString(Integer.parseInt(codePoint, 16));
+        for (String name : new String[] { property, alias }) {
+            RegularExpression emoji = new JDKRegularExpression("^\\p{" + name + "}$");
+            assertTrue(emoji.matches(sample));
+            assertFalse(emoji.matches("A"));
+            assertFalse(new JDKRegularExpression("^[\\P{" + name + "}]$").matches(sample));
+        }
     }
 
     @Test

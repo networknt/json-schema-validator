@@ -187,11 +187,34 @@ public class RegularExpressions {
         LONGFORM_CHARACTER_PROPERTIES.put("space", "IsWhite_Space");
         LONGFORM_CHARACTER_PROPERTIES.put("Assigned", "IsAssigned");
         LONGFORM_CHARACTER_PROPERTIES.put("Any", "all");
+        addEmojiProperty("Emoji", "Emoji");
+        addEmojiProperty("Emoji_Presentation", "EPres");
+        addEmojiProperty("Emoji_Modifier", "EMod");
+        addEmojiProperty("Emoji_Modifier_Base", "EBase");
+        addEmojiProperty("Emoji_Component", "EComp");
+        addEmojiProperty("Extended_Pictographic", "ExtPict");
+    }
+
+    private static void addEmojiProperty(String property, String alias) {
+        String jdkName = "Is" + property;
         try {
-            Pattern.compile("\\p{IsEmoji}");
-            LONGFORM_CHARACTER_PROPERTIES.put("Emoji", "IsEmoji");
+            Pattern.compile("\\p{" + jdkName + "}");
+            LONGFORM_CHARACTER_PROPERTIES.put(property, jdkName);
+            LONGFORM_CHARACTER_PROPERTIES.put(alias, jdkName);
         } catch (PatternSyntaxException unsupported) {
-            // Leave Emoji unchanged on runtimes without the Unicode Emoji property.
+            // Leave the property unchanged if the runtime does not support it.
+        }
+    }
+
+    static void checkHexRangeSyntax(String regex) {
+        if (regex.indexOf('[') >= 0 && (regex.contains("-\\p{Hex") || regex.contains("-\\P{Hex"))) {
+            // The JDK treats a hyphen before a nested class as literal. Check syntax with
+            // a property before expanding Hex, so the JDK can distinguish [x-\p{Hex}]
+            // from valid forms such as [-\p{Hex}] and [a-z-\p{Hex}].
+            Map<String, String> syntaxProperties = new HashMap<>(LONGFORM_CHARACTER_PROPERTIES);
+            syntaxProperties.put("Hex", "XDigit");
+            syntaxProperties.put("Hex_Digit", "XDigit");
+            Pattern.compile(replaceCharacterProperties(regex, syntaxProperties));
         }
     }
 
