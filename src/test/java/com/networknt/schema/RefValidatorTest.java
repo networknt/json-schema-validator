@@ -19,7 +19,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -137,16 +136,28 @@ class RefValidatorTest {
                 + "  }\r\n"
                 + "}";
 
-        List<String> loaded = new ArrayList<>();
+        assertResolvesLocallyToInteger(mainSchema);
+    }
+
+    @Test
+    void resolveRootIdWithDotSegments() {
+        assertResolvesLocallyToInteger("""
+                {
+                  "$id": "https://a.com/a/../c.json",
+                  "$ref": "https://a.com/a/../c.json#/$defs/t",
+                  "$defs": { "t": { "type": "integer" } }
+                }
+                """);
+    }
+
+    private void assertResolvesLocallyToInteger(String mainSchema) {
         SchemaRegistry factory = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
-                builder -> builder.resourceLoaders(resourceLoaders -> resourceLoaders.values(values -> values.add(0, iri -> {
-                    loaded.add(iri.toString());
-                    return null;
+                builder -> builder.resourceLoaders(loaders -> loaders.values(values -> values.add(0, iri -> {
+                    throw new AssertionError("Unexpected load of " + iri);
                 }))));
-        Schema jsonSchema = factory.getSchema(mainSchema);
-        List<Error> messages = jsonSchema.validate("\"string\"", InputFormat.JSON);
-        assertEquals(1, messages.size());
-        assertTrue(loaded.isEmpty(), () -> "Unexpected load of " + loaded);
+        Schema schema = factory.getSchema(mainSchema);
+        assertTrue(schema.validate("1", InputFormat.JSON).isEmpty());
+        assertEquals(1, schema.validate("\"string\"", InputFormat.JSON).size());
     }
 
     @Test

@@ -163,22 +163,23 @@ class AbsoluteIriTest {
     void networkPath() {
         AbsoluteIri iri = new AbsoluteIri("https://www.example.org/foo/bar.json");
         assertEquals("https://www.example.com/test.json", iri.resolve("//www.example.com/test.json").toString());
-    }
-
-    @Test
-    void networkPathRemovesDotSegments() {
-        AbsoluteIri iri = new AbsoluteIri("https://a.com/x.json");
-        assertEquals("https://b.com/c.json", iri.resolve("//b.com/a/../c.json").toString());
-        assertEquals("https://b.com/a/c.json?q=1", iri.resolve("//b.com/a/./c.json?q=1").toString());
         assertEquals("https://b.com", iri.resolve("//b.com").toString());
     }
 
     @Test
-    void rootPathRemovesDotSegments() {
-        AbsoluteIri iri = new AbsoluteIri("https://a.com/x.json");
-        assertEquals("https://a.com/c.json", iri.resolve("/a/../c.json").toString());
-        assertEquals("https://a.com/c.json", iri.resolve("/../c.json").toString());
-        assertEquals("https://a.com/a/c.json#/defs/x", iri.resolve("/a/./b/../c.json#/defs/x").toString());
+    void preserveDotSegmentsForSchemaLookup() {
+        AbsoluteIri iri = AbsoluteIri.of("https://a.com/x.json");
+        assertEquals("https://b.com/a/../c.json", iri.resolve("//b.com/a/../c.json").toString());
+        assertEquals("https://a.com/a/./c.json", iri.resolve("/a/./c.json").toString());
+        assertEquals("https://a.com/a/../c.json", iri.resolve("https://a.com/a/../c.json").toString());
+        assertEquals("classpath://schema/../common/a.json", iri.resolve("classpath://schema/../common/a.json").toString());
+    }
+
+    @Test
+    void relativePathWithEmptyAuthority() {
+        assertEquals("///child.json", AbsoluteIri.resolve("///main.json", "child.json"));
+        assertEquals("file:///child.json", AbsoluteIri.resolve("file:///main.json", "child.json"));
+        assertEquals("///child.json", AbsoluteIri.resolve("///main.json", "../../child.json"));
     }
 
     @Test
@@ -216,17 +217,6 @@ class AbsoluteIriTest {
     }
 
     @Test
-    void absoluteRemovesDotSegments() {
-        AbsoluteIri iri = new AbsoluteIri("https://a.com/x.json");
-        assertEquals("https://a.com/c.json", iri.resolve("https://a.com/a/../c.json").toString());
-        assertEquals(iri.resolve("/a/../c.json"), iri.resolve("https://a.com/a/../c.json"));
-        assertEquals("https://a.com/a/c.json?q=/x/../y", iri.resolve("https://a.com/a/./b/../c.json?q=/x/../y").toString());
-        assertEquals("https://b.com?file=/a/../c.json", iri.resolve("https://b.com?file=/a/../c.json").toString());
-        assertEquals("file:///tmp/c.json", iri.resolve("file:///tmp/a/../c.json").toString());
-        assertEquals("classpath:/c.json", iri.resolve("classpath:/a/../c.json").toString());
-    }
-
-    @Test
     void absoluteOpaqueKeepsDotSegments() {
         AbsoluteIri iri = new AbsoluteIri("https://a.com/x.json");
         assertEquals("classpath:a/../c.json", iri.resolve("classpath:a/../c.json").toString());
@@ -247,11 +237,19 @@ class AbsoluteIriTest {
     }
 
     @Test
-    void schemeInvalid() {
+    void schemeStopsAtPathQueryOrFragment() {
         assertEquals("", AbsoluteIri.of("dir/a:b.json").getScheme());
-        assertEquals("", AbsoluteIri.of("1abc:def").getScheme());
+        assertEquals("", AbsoluteIri.of("dir?q=a:b").getScheme());
+        assertEquals("", AbsoluteIri.of("dir#a:b").getScheme());
         assertEquals("", AbsoluteIri.of(":abc").getScheme());
         assertEquals("svn+ssh", AbsoluteIri.of("svn+ssh://host/repo").getScheme());
+    }
+
+    @Test
+    void customScheme() {
+        AbsoluteIri iri = AbsoluteIri.of("my_app://host/x.json");
+        assertEquals("my_app", iri.getScheme());
+        assertEquals("my_app://other/y.json", iri.resolve("//other/y.json").toString());
     }
 
     @Test

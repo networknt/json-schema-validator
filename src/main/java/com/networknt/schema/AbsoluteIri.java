@@ -78,25 +78,18 @@ public class AbsoluteIri {
         return getSchemeAuthority(this.value);
     }
 
-    /**
-     * Determines if the iri is absolute or relative.
-     *
-     * @param iri to determine
-     * @return true if absolute
-     */
-    private static boolean isAbsoluteIri(String iri) {
-        int length = iri.length();
-        for (int x = 0; x < length; x++) {
+    // Custom loaders may use non-standard schemes. Only a colon in the first
+    // segment, before any query or fragment, separates a scheme from the rest.
+    private static int schemeEnd(String iri) {
+        for (int x = 0; x < iri.length(); x++) {
             char ch = iri.charAt(x);
             if (ch == ':') {
-                // if the first segment is relative with a colon it must be a dot path segment
-                // ie. ./foo:bar
-                return true;
+                return x;
             } else if (ch == '/' || ch == '?' || ch == '#') {
-                return false;
+                break;
             }
         }
-        return false;
+        return -1;
     }
 
     /**
@@ -108,9 +101,9 @@ public class AbsoluteIri {
      * @return the new absolute IRI
      */
     public static String resolve(String parent, String iri) {
-        if (isAbsoluteIri(iri)) {
+        if (schemeEnd(iri) >= 0) {
             // IRI is absolute
-            return removeDotSegmentsFromAbsoluteIri(iri);
+            return iri;
         } else {
             // IRI is relative to this
             if (parent == null) {
@@ -119,27 +112,23 @@ public class AbsoluteIri {
             if (iri.startsWith("//")) {
                 // IRI is a network-path reference, relative to this scheme
                 String scheme = getScheme(parent);
-                String reference = removeDotSegmentsAfterAuthority(iri, 2);
-                return scheme.isEmpty() ? reference : scheme + ":" + reference;
+                return scheme.isEmpty() ? iri : scheme + ":" + iri;
             } else if (iri.startsWith("/")) {
                 // IRI is relative to this root
-                return getSchemeAuthority(parent) + removeDotSegments(iri);
+                return getSchemeAuthority(parent) + iri;
             } else {
                 // IRI is relative to this path
                 String base = parent;
-                int scheme = getAuthorityStart(parent);
-                if (scheme == -1) {
-                    scheme = parent.indexOf(':');
-                    if (scheme == -1) {
-                        scheme = 0;
-                    }
-                }
-                base = parent(base, scheme);
+                int authorityStart = getAuthorityStart(parent);
+                // Protect both slashes of "//", but allow the path to start
+                // immediately after them when the authority is empty.
+                int boundary = authorityStart >= 0 ? authorityStart - 1 : Math.max(0, schemeEnd(parent));
+                base = parent(base, boundary);
 
                 String[] iriParts = Strings.split(iri, '/');
                 for (int x = 0; x < iriParts.length; x++) {
                     if ("..".equals(iriParts[x])) {
-                        base = parent(base, scheme);
+                        base = parent(base, boundary);
                     } else if (".".equals(iriParts[x])) {
                         // skip
                     } else {
@@ -160,88 +149,6 @@ public class AbsoluteIri {
     }
     
     /**
-     * Removes the "." and ".." segments of an absolute path, as in RFC 3986 section
-     * 5.2.4. A query or fragment after the path is kept as it is.
-     *
-     * @param path the path, starting with "/"
-     * @return the path without dot segments
-     */
-    static String removeDotSegments(String path) {
-        int end = path.length();
-        for (int x = 0; x < path.length(); x++) {
-            char ch = path.charAt(x);
-            if (ch == '?' || ch == '#') {
-                end = x;
-                break;
-            }
-        }
-        String input = path.substring(0, end);
-        if (!input.contains("/.")) {
-            return path;
-        }
-        StringBuilder output = new StringBuilder();
-        while (!input.isEmpty()) {
-            if (input.startsWith("/./")) {
-                input = input.substring(2);
-            } else if (input.equals("/.")) {
-                input = "/";
-            } else if (input.startsWith("/../") || input.equals("/..")) {
-                input = input.length() == 3 ? "/" : input.substring(3);
-                int last = output.lastIndexOf("/");
-                output.setLength(last == -1 ? 0 : last);
-            } else {
-                int next = input.indexOf('/', 1);
-                if (next == -1) {
-                    next = input.length();
-                }
-                output.append(input, 0, next);
-                input = input.substring(next);
-            }
-        }
-        return output + path.substring(end);
-    }
-
-    /**
-     * Removes the "." and ".." segments of the path of an absolute IRI with a
-     * hierarchical path, that is "scheme://authority/path" or "scheme:/path".
-     * Other absolute IRIs, such as "urn:example:a" or "classpath:schema/a.json",
-     * are returned as they are.
-     *
-     * @param iri the absolute IRI
-     * @return the IRI without dot segments in its path
-     */
-    static String removeDotSegmentsFromAbsoluteIri(String iri) {
-        String scheme = getScheme(iri);
-        if (scheme.isEmpty()) {
-            return iri;
-        }
-        int pathStart = scheme.length() + 1;
-        if (iri.startsWith("//", pathStart)) {
-            return removeDotSegmentsAfterAuthority(iri, pathStart + 2);
-        } else if (iri.startsWith("/", pathStart)) {
-            return iri.substring(0, pathStart) + removeDotSegments(iri.substring(pathStart));
-        }
-        return iri;
-    }
-
-    /**
-     * Removes the "." and ".." segments of the path after the authority that starts
-     * at the given index. The authority ends at the first "/", "?" or "#", and only
-     * a path starting with "/" is changed.
-     *
-     * @param iri            the IRI
-     * @param authorityStart the index of the authority
-     * @return the IRI without dot segments in its path
-     */
-    private static String removeDotSegmentsAfterAuthority(String iri, int authorityStart) {
-        int authorityEnd = getAuthorityEnd(iri, authorityStart);
-        if (authorityEnd < iri.length() && iri.charAt(authorityEnd) == '/') {
-            return iri.substring(0, authorityEnd) + removeDotSegments(iri.substring(authorityEnd));
-        }
-        return iri;
-    }
-
-    /**
      * Returns the index of the authority, after "://" or a leading "//".
      *
      * @param iri to parse
@@ -251,8 +158,8 @@ public class AbsoluteIri {
         if (iri.startsWith("//")) {
             return 2;
         }
-        int index = iri.indexOf("://");
-        return index == -1 ? -1 : index + 3;
+        int end = schemeEnd(iri);
+        return end >= 0 && iri.startsWith("//", end + 1) ? end + 3 : -1;
     }
 
     /**
@@ -315,22 +222,8 @@ public class AbsoluteIri {
         if (iri == null) {
             return "";
         }
-        // RFC 3986 section 3.1: scheme = ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )
-        int start = iri.indexOf(':');
-        if (start < 1 || !isAsciiLetter(iri.charAt(0))) {
-            return "";
-        }
-        for (int x = 1; x < start; x++) {
-            char ch = iri.charAt(x);
-            if (!isAsciiLetter(ch) && !(ch >= '0' && ch <= '9') && ch != '+' && ch != '-' && ch != '.') {
-                return "";
-            }
-        }
-        return iri.substring(0, start);
-    }
-
-    private static boolean isAsciiLetter(char ch) {
-        return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+        int end = schemeEnd(iri);
+        return end < 0 ? "" : iri.substring(0, end);
     }
 
     @Override
