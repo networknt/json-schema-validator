@@ -79,13 +79,9 @@ public class OneOfValidator extends BaseKeywordValidator {
         List<Error> discriminatorErrors = null; // The errors from the sub schema that match the discriminator
         List<Error> subSchemaErrors = new ArrayList<>(); // Temporary errors from each sub schema execution
 
-        executionContext.setErrors(subSchemaErrors);
-        // Save flag as nested schema evaluation shouldn't trigger fail fast
-        boolean failFast = executionContext.isFailFast();
         Boolean canShortCircuit = null;
         int schemaIndex = 0;
-        try {
-            executionContext.setFailFast(false);
+        try (FailFastScope ignored = new FailFastScope(executionContext, subSchemaErrors)) {
             for (Schema schema : this.schemas) {
                 subSchemaErrors.clear();
                 executionContext.evaluationPathAddLast(schemaIndex);
@@ -171,10 +167,6 @@ public class OneOfValidator extends BaseKeywordValidator {
                 }
                 index++;
             }
-        } finally {
-            // Restore flag
-            executionContext.setFailFast(failFast);
-            executionContext.setErrors(existingErrors);
         }
 
         if (this.schemaContext.isDiscriminatorKeywordEnabled()) {
@@ -229,7 +221,6 @@ public class OneOfValidator extends BaseKeywordValidator {
                 existingErrors.addAll(allErrors);
             }
         }
-        executionContext.setErrors(existingErrors);
         return;
     }
 

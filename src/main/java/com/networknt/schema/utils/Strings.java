@@ -102,6 +102,9 @@ public final class Strings {
                 return false;
             }
             character = string.charAt(i++);
+            if (character < CHAR_0 || character > CHAR_9) {
+                return false;
+            }
             while (i < len && CHAR_0 <= character && character <= CHAR_9) {
                 character = string.charAt(i++);
             }

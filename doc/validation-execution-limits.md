@@ -30,6 +30,7 @@ These limits do not provide a wall-clock timeout, heap quota, primitive-operatio
 | --- | --- | --- | --- |
 | `maxEvaluationSteps` | `long` | `0` | Maximum admitted schema-entry and keyword-dispatch steps; zero means unlimited. |
 | `maxEvaluationDepth` | `int` | `0` | Maximum simultaneously active schema evaluation frames, including the root; zero means unlimited. |
+| `maxRegexSteps` | `long` | `0` | Maximum regular-expression steps (character reads by the JDK regex engine) shared across every `pattern` and `patternProperties` match in one execution, including the sibling `patternProperties` check in `additionalProperties`; zero means unlimited. Exhausting it aborts with `LimitKind.REGEX_STEPS`, never a pass or a failure. This bounds backtracking that reads input but is **not a hard bound on match time**: the JDK matcher does not read a character on every step, so backtracking that only branches at the end of the input (for example many optional groups before a failing lookahead) reaches no `CharSequence` method, is not charged, and can still run long even with a small budget. Engines that do not read through a `CharSequence` (Joni, GraalJS) ignore the budget. A direct keyword-validator call outside a schema execution has no execution to share, so it is limited per match rather than per call. |
 
 Negative values are rejected when configuration is built. These are application policy options, not schema keywords. There is no universal finite default: valid workload sizes and recursion patterns vary.
 
@@ -67,7 +68,7 @@ Effective limits are snapshotted at the first schema entry after registry, outpu
 
 The existing seven-argument protected constructor retains unlimited behavior. Its arguments contain no limit values, so an overriding subclass builder that still calls it cannot preserve inherited limit settings automatically.
 
-Subclass builders supporting these options must use the overload accepting both limits or the protected constructor accepting `BuilderSupport<?>`. The latter snapshots and validates all inherited options:
+Subclass builders supporting these options must use the protected constructor accepting `BuilderSupport<?>` or the ten-argument overload accepting `maxRegexSteps`. The nine-argument overload accepts only `maxEvaluationSteps` and `maxEvaluationDepth` and leaves regex matching unlimited. The `BuilderSupport<?>` constructor snapshots and validates all inherited options:
 
 ```java
 class CustomExecutionConfig extends ExecutionConfig {
@@ -89,7 +90,7 @@ class CustomBuilder extends ExecutionConfig.BuilderSupport<CustomBuilder> {
 }
 ```
 
-An existing overridden `build()` must be migrated explicitly; adding inherited setters does not change code in an external override. The library builder and copy builder preserve both limits.
+An existing overridden `build()` must be migrated explicitly; adding inherited setters does not change code in an external override. The library builder and copy builder preserve all limits.
 
 ## Accounting contract
 
@@ -135,7 +136,7 @@ If a post-walk callback fails during a limit abort, the limit exception remains 
 
 | Getter | Meaning |
 | --- | --- |
-| `getLimitKind()` | Nested `LimitKind.EVALUATION_STEPS` or `EVALUATION_DEPTH`. |
+| `getLimitKind()` | Nested `LimitKind.EVALUATION_STEPS`, `EVALUATION_DEPTH` or `REGEX_STEPS`. |
 | `getLimit()` | Configured capacity for that kind. |
 | `getAdmittedSteps()` | Steps admitted before refusal; saturating when unbounded. |
 | `getActiveDepth()` | Frames already active at refusal. A denied schema entry would add one. |

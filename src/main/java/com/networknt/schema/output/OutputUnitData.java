@@ -16,6 +16,7 @@
 package com.networknt.schema.output;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -64,6 +65,7 @@ public class OutputUnitData {
         Map<OutputUnitKey, Map<String, Object>> errors = data.errors;
         Map<OutputUnitKey, Map<String, Object>> annotations = data.annotations;
         Map<OutputUnitKey, Map<String, Object>> droppedAnnotations = data.droppedAnnotations;
+        IdentityHashMap<Object, Object> annotationValueCopies = new IdentityHashMap<>();
 
         for (Error error : validationErrors) {
             SchemaLocation assertionSchemaLocation = new SchemaLocation(error.getSchemaLocation().getAbsoluteIri(),
@@ -102,18 +104,20 @@ public class OutputUnitData {
                             annotationSchemaLocation, annotation.getInstanceLocation());
 //                    boolean validResult = executionContext.getInstanceResults().isValid(annotation.getInstanceLocation(),
 //                            annotation.getEvaluationPath());
-                    boolean validResult = annotation.isValid();
+                    // Schema evaluation drops annotations on failure, including fail-fast.
+                    // As a safeguard, errors always take precedence over annotation validity.
+                    boolean validResult = annotation.isValid() && !errors.containsKey(key);
                     valid.put(key, validResult);
                     if (validResult) {
                         // annotations
                         Map<String, Object> annotationMap = annotations.computeIfAbsent(key,
                                 k -> new LinkedHashMap<>());
-                        annotationMap.put(annotation.getKeyword(), annotation.getValue());
+                        annotationMap.put(annotation.getKeyword(), annotation.getValue(annotationValueCopies));
                     } else {
                         // dropped annotations
                         Map<String, Object> droppedAnnotationMap = droppedAnnotations.computeIfAbsent(key,
                                 k -> new LinkedHashMap<>());
-                        droppedAnnotationMap.put(annotation.getKeyword(), annotation.getValue());
+                        droppedAnnotationMap.put(annotation.getKeyword(), annotation.getValue(annotationValueCopies));
                     }
                 }
             }

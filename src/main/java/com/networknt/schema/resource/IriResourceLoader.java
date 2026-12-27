@@ -22,8 +22,11 @@ import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
 import java.net.URLConnection;
+import java.util.function.Predicate;
 
 import com.networknt.schema.AbsoluteIri;
+import com.networknt.schema.Error;
+import com.networknt.schema.InvalidSchemaException;
 import com.networknt.schema.utils.AbsoluteIris;
 
 /**
@@ -37,7 +40,40 @@ public class IriResourceLoader implements ResourceLoader {
     public static IriResourceLoader getInstance() {
         return Holder.INSTANCE;
     }
-    
+
+    private final Predicate<AbsoluteIri> redirectFilter;
+
+    /**
+     * Creates a loader that follows redirects to any http or https target.
+     */
+    public IriResourceLoader() {
+        this(null);
+    }
+
+    /**
+     * Creates a loader that follows a redirect only to a target that the filter accepts.
+     * <p>
+     * A {@link SchemaLoader} with allow or block predicates loads through an {@code IriResourceLoader}, such as
+     * {@link #getInstance()}, with a filter that also requires its predicates to accept the target, so that a
+     * redirect cannot load a schema that it would refuse to load directly. It cannot do this for a subclass, so a
+     * subclass used with those predicates must pass the filter itself. The filter is tested with the target without
+     * its fragment.
+     *
+     * @param redirectFilter tested with each redirect target before it is requested; null accepts any target
+     */
+    public IriResourceLoader(Predicate<AbsoluteIri> redirectFilter) {
+        this.redirectFilter = redirectFilter;
+    }
+
+    /**
+     * Gets the filter for redirect targets.
+     *
+     * @return the filter, or null if any target is accepted
+     */
+    public Predicate<AbsoluteIri> getRedirectFilter() {
+        return this.redirectFilter;
+    }
+
     @Override
     public InputStreamSource getResource(AbsoluteIri absoluteIri) {
         URI uri = toURI(absoluteIri);
@@ -103,9 +139,23 @@ public class IriResourceLoader implements ResourceLoader {
                     http.disconnect();
                     // Redirection should be allowed only for HTTP and HTTPS
                     // and should be limited to 5 redirections at most.
-                    if (target == null || !(target.getProtocol().equals("http") || target.getProtocol().equals("https"))
-                            || redirects >= 5) {
+                    if (target == null) {
+                        throw new SecurityException("Redirect from " + base + " has no Location header");
+                    }
+                    if (!(target.getProtocol().equals("http") || target.getProtocol().equals("https"))) {
+                        throw new SecurityException("Redirect from " + base + " to " + target + " is not http or https");
+                    }
+                    if (redirects >= 5) {
                         throw new SecurityException("Maximum number of redirects exceeded");
+                    }
+                    // HTTP does not send the fragment, and an AbsoluteIri has none, as for a direct reference
+                    String targetString = target.toString();
+                    int hash = targetString.indexOf('#');
+                    AbsoluteIri targetIri = AbsoluteIri.of(hash == -1 ? targetString : targetString.substring(0, hash));
+                    if (this.redirectFilter != null && !this.redirectFilter.test(targetIri)) {
+                        throw new InvalidSchemaException(Error.builder()
+                                .message("Schema from ''{0}'' is not allowed to be loaded.").arguments(targetIri)
+                                .build());
                     }
                     redir = true;
                     c = target.openConnection();

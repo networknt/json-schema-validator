@@ -5,20 +5,9 @@ import java.net.URI;
 /**
  * Format for iri-reference.
  */
-public class IriReferenceFormat extends AbstractRFC3986Format {
+public class IriReferenceFormat extends AbstractRFC3987Format {
     @Override
-    protected boolean validate(URI uri) {
-        String authority = uri.getAuthority();
-        if (authority != null) {
-            if (IPv6Format.PATTERN.matcher(authority).matches() ) {
-                return false;
-            }
-        }
-        String query = uri.getRawQuery();
-        if (query != null) {
-            // [ and ] must be percent encoded
-	        return query.indexOf('[') == -1 && query.indexOf(']') == -1;
-        }
+    protected boolean validateIri(URI uri) {
         return true;
     }
 

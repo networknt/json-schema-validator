@@ -23,8 +23,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
+import com.networknt.schema.annotation.Annotation;
 import com.networknt.schema.annotation.Annotations;
 import com.networknt.schema.keyword.DiscriminatorState;
+import com.networknt.schema.regex.RegexStepBudget;
+import com.networknt.schema.regex.RegularExpression;
 import com.networknt.schema.path.NodePath;
 //import com.networknt.schema.result.InstanceResults;
 import com.networknt.schema.walk.WalkConfig;
@@ -40,12 +43,15 @@ public class ExecutionContext {
     private static final class EvaluationState {
         private final long maxSteps;
         private final int maxDepth;
+        private final long maxRegexSteps;
         private long admittedSteps;
         private long activeDepth;
+        private long regexSteps;
 
         private EvaluationState(ExecutionConfig config) {
             this.maxSteps = config.getMaxEvaluationSteps();
             this.maxDepth = config.getMaxEvaluationDepth();
+            this.maxRegexSteps = config.getMaxRegexSteps();
         }
     }
 
@@ -58,7 +64,8 @@ public class ExecutionContext {
                 return;
             }
             if (getExecutionConfig().getMaxEvaluationSteps() == 0
-                    && getExecutionConfig().getMaxEvaluationDepth() == 0) {
+                    && getExecutionConfig().getMaxEvaluationDepth() == 0
+                    && getExecutionConfig().getMaxRegexSteps() == 0) {
                 evaluationPath = rootPath;
                 return;
             }
@@ -84,6 +91,115 @@ public class ExecutionContext {
 
     boolean isEvaluationLimited() {
         return evaluationState != null;
+    }
+
+    /**
+     * Returns the regular-expression step budget for this execution, or null
+     * when no regex budget is configured. The budget is shared by every
+     * {@code pattern} and {@code patternProperties} match in the execution;
+     * exhausting it aborts the execution like the other limits, so a match
+     * that runs out of budget is never reported as a pass or a failure.
+     *
+     * @param schemaLocation schema location of the pattern being matched
+     * @param instanceLocation instance location of the value being matched
+     * @return the shared budget, or null if regex work is unlimited
+     */
+    public RegexStepBudget regexStepBudget(SchemaLocation schemaLocation, NodePath instanceLocation) {
+        checkEvaluationAborted();
+        EvaluationState state = evaluationState;
+        if (state == null) {
+            if (!evaluationSchema.isEmpty() || getExecutionConfig().getMaxRegexSteps() == 0) {
+                // An execution that started unlimited stays unlimited, even if
+                // a callback changes configuration.
+                return null;
+            }
+            // No schema entry owns this call (for example a direct
+            // KeywordValidator.validate invocation): use a temporary budget
+            // for this match only. Storing it on the context would leak the
+            // spent steps and the configuration snapshot into later calls,
+            // because only exitEvaluation clears the stored state.
+            state = new EvaluationState(getExecutionConfig());
+        }
+        if (state.maxRegexSteps == 0) {
+            return null;
+        }
+        EvaluationState budgetState = state;
+        return () -> {
+            if (budgetState.regexSteps >= budgetState.maxRegexSteps) {
+                evaluationAbort = new ValidationLimitExceededException(
+                        ValidationLimitExceededException.LimitKind.REGEX_STEPS, budgetState.maxRegexSteps,
+                        budgetState.admittedSteps, budgetState.activeDepth, schemaLocation, instanceLocation,
+                        evaluationPath);
+                throw evaluationAbort;
+            }
+            budgetState.regexSteps++;
+        };
+    }
+
+    /**
+     * Matches a regular expression under this execution's regex step budget.
+     * A regex-engine stack overflow gives the same limit abort if a budget is
+     * configured, and a {@link SchemaException} otherwise.
+     * Shared by {@code pattern}, {@code patternProperties} and the sibling
+     * {@code patternProperties} check in {@code additionalProperties}, so
+     * every such match is metered and fails the same way.
+     *
+     * @param pattern the compiled pattern
+     * @param regex the regular expression the pattern was compiled from, for
+     *              the exception message
+     * @param value the value to match
+     * @param schemaLocation schema location of the pattern being matched
+     * @param instanceLocation instance location of the value being matched
+     * @return true if the value matches
+     */
+    public boolean matchesRegex(RegularExpression pattern, String regex, String value,
+            SchemaLocation schemaLocation, NodePath instanceLocation) {
+        try {
+            return pattern.matches(value, regexStepBudget(schemaLocation, instanceLocation));
+        } catch (StackOverflowError e) {
+            // Deeply nested repetition recurses once per repetition in
+            // java.util.regex; with a regex budget configured this is the
+            // same incomplete-execution outcome as exhausting the budget.
+            ValidationLimitExceededException abort = regexStackOverflowAbort(schemaLocation, instanceLocation, e);
+            if (abort != null) {
+                throw abort;
+            }
+            // Fail closed: false would be read as a real non-match, for
+            // example by an enclosing not, if or oneOf.
+            throw new SchemaException("Pattern '" + regex + "' could not be evaluated for a value of length "
+                    + value.length() + ": stack overflow during regular expression matching");
+        }
+    }
+
+    /**
+     * Converts a {@link StackOverflowError} from a regex engine into the
+     * terminal limit outcome, for use when a regex budget is configured.
+     * Deeply nested repetition recurses once per repetition in
+     * {@code java.util.regex}, so the stack can run out before the step
+     * budget does; either way the execution has no validity verdict.
+     *
+     * @param schemaLocation schema location of the pattern being matched
+     * @param instanceLocation instance location of the value being matched
+     * @param failure the stack overflow raised by the regex engine
+     * @return the limit exception to throw, or null if no regex budget is
+     *         configured and the caller should rethrow {@code failure}
+     */
+    public ValidationLimitExceededException regexStackOverflowAbort(SchemaLocation schemaLocation,
+            NodePath instanceLocation, StackOverflowError failure) {
+        // A direct keyword-validator call has no stored state; its temporary
+        // budget comes from the live configuration, as in regexStepBudget.
+        long maxRegexSteps = evaluationState != null ? evaluationState.maxRegexSteps
+                : evaluationSchema.isEmpty() ? getExecutionConfig().getMaxRegexSteps() : 0;
+        if (maxRegexSteps == 0) {
+            return null;
+        }
+        evaluationAbort = new ValidationLimitExceededException(
+                ValidationLimitExceededException.LimitKind.REGEX_STEPS, maxRegexSteps,
+                evaluationState == null ? 0 : evaluationState.admittedSteps,
+                evaluationState == null ? 0 : evaluationState.activeDepth, schemaLocation, instanceLocation,
+                evaluationPath);
+        evaluationAbort.addSuppressed(failure);
+        return evaluationAbort;
     }
 
     private void admitStep(SchemaLocation schemaLocation, NodePath instanceLocation, NodePath path, String keyword) {
@@ -154,7 +270,7 @@ public class ExecutionContext {
     private WalkConfig walkConfig = null;
     private CollectorContext collectorContext = null;
 
-    private Annotations annotations = null;
+    private EvaluationAnnotations annotations = null;
 //    private InstanceResults instanceResults = null;
     private List<Error> errors = new ArrayList<>();
 
@@ -343,10 +459,42 @@ public class ExecutionContext {
         this.executionConfig = executionConfig;
     }
 
+    // Keep insertion order across instance locations without changing the output map.
+    // Successful children remain pending until their enclosing schemas have succeeded.
+    private static final class EvaluationAnnotations extends Annotations {
+        private final List<Annotation> pending = new ArrayList<>();
+
+        @Override
+        public void put(Annotation annotation) {
+            super.put(annotation);
+            pending.add(annotation);
+        }
+    }
+
+    int annotationMark() {
+        return annotations == null ? 0 : annotations.pending.size();
+    }
+
+    void finishAnnotations(int mark, boolean valid) {
+        if (annotations == null) {
+            return;
+        }
+        List<Annotation> pending = annotations.pending;
+        if (!valid) {
+            // A failed child is removed here, so a failed ancestor never revisits it.
+            while (pending.size() > mark) {
+                pending.remove(pending.size() - 1).setValid(false);
+            }
+        }
+        if (evaluationSchema.isEmpty()) {
+            pending.clear();
+        }
+    }
+
     public Annotations getAnnotations() {
         checkEvaluationAborted();
         if (this.annotations == null) {
-            this.annotations = new Annotations();
+            this.annotations = new EvaluationAnnotations();
         }
         return annotations;
     }

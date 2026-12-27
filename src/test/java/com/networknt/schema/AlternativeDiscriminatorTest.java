@@ -19,14 +19,18 @@ package com.networknt.schema;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.networknt.schema.dialect.Dialects;
+
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Tests the errors {@code oneOf} and {@code anyOf} report with an OpenAPI
@@ -51,32 +55,19 @@ class AlternativeDiscriminatorTest {
                 },
                 { "maxItems": 1 }
               ],
-              "components": {
-                "schemas": {
-                  "Room": {
-                    "type": "object",
-                    "properties": { "@type": { "type": "string" } },
-                    "required": ["@type"],
-                    "discriminator": { "propertyName": "@type" }
-                  },
-                  "BedRoom": {
-                    "type": "object",
-                    "allOf": [
-                      { "$ref": "#/components/schemas/Room" },
-                      { "type": "object", "required": ["numberOfBeds"] }
-                    ]
-                  },
-                  "Kitchen": {
-                    "type": "object",
-                    "allOf": [
-                      { "$ref": "#/components/schemas/Room" },
-                      { "type": "object", "required": ["hasMicrowaveOven"] }
-                    ]
-                  }
-                }
-              }
+              "components": %s
             }
             """;
+
+    private static final String COMPONENTS = loadComponents();
+
+    private static String loadComponents() {
+        try (InputStream input = AlternativeDiscriminatorTest.class.getResourceAsStream("/openapi3/discriminator.json")) {
+            return JsonMapper.shared().readTree(input).get(0).get("schema").get("components").toString();
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
 
     private static final String UNMAPPED_DISCRIMINATOR_INPUT = """
             [
@@ -94,7 +85,7 @@ class AlternativeDiscriminatorTest {
     private static Schema schema(String keyword, boolean failFast) {
         SchemaRegistryConfig config = SchemaRegistryConfig.builder().failFast(failFast).build();
         return SchemaRegistry.withDialect(Dialects.getOpenApi31(), builder -> builder.schemaRegistryConfig(config))
-                .getSchema(SCHEMA.formatted(keyword));
+                .getSchema(SCHEMA.formatted(keyword, COMPONENTS));
     }
 
     private static List<String> keywords(List<Error> errors) {
@@ -106,6 +97,8 @@ class AlternativeDiscriminatorTest {
     void failFastStopsAtDiscriminatorError(String keyword) {
         List<Error> messages = schema(keyword, true).validate(UNMAPPED_DISCRIMINATOR_INPUT, InputFormat.JSON);
         assertEquals(List.of("discriminator"), keywords(messages));
+        assertEquals(List.of("discriminator"), keywords(schema(keyword, true)
+                .walk(UNMAPPED_DISCRIMINATOR_INPUT, InputFormat.JSON, true).getErrors()));
     }
 
     @ParameterizedTest
@@ -125,6 +118,15 @@ class AlternativeDiscriminatorTest {
         assertTrue(reported.containsAll(messages));
     }
 
+    @Test
+    void failFastPrefersTheSelectedSecondBranch() {
+        Schema schema = schema("anyOf", true);
+        String input = "[{\"@type\":\"BedRoom\"}]";
+        List<Error> errors = schema.validate(input, InputFormat.JSON);
+        assertEquals(List.of("required"), keywords(errors));
+        assertEquals("numberOfBeds", errors.get(0).getProperty());
+    }
+
     // oneOf reports its own error before the errors of the discriminated
     // branch; anyOf has no error of its own and reports only the branch errors.
     @ParameterizedTest
@@ -141,5 +143,7 @@ class AlternativeDiscriminatorTest {
     void failFastWithDiscriminatorReturnsFirstError(String keyword, String expectedKeyword) {
         List<Error> messages = schema(keyword, true).validate(DISCRIMINATED_BRANCH_FAILING_INPUT, InputFormat.JSON);
         assertEquals(List.of(expectedKeyword), keywords(messages));
+        assertEquals(List.of(expectedKeyword), keywords(schema(keyword, true)
+                .walk(DISCRIMINATED_BRANCH_FAILING_INPUT, InputFormat.JSON, true).getErrors()));
     }
 }

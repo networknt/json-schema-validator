@@ -22,6 +22,7 @@ import com.networknt.schema.FailFastAssertionException;
 import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaException;
 import com.networknt.schema.SchemaLocation;
+import com.networknt.schema.ValidationLimitExceededException;
 import com.networknt.schema.path.NodePath;
 import com.networknt.schema.SchemaContext;
 import com.networknt.schema.regex.RegularExpression;
@@ -51,10 +52,6 @@ public class PatternValidator extends BaseKeywordValidator {
         }
     }
 
-    private boolean matches(String value) {
-        return this.compiledPattern.matches(value);
-    }
-
     @Override
     public void validate(ExecutionContext executionContext, JsonNode node, JsonNode rootNode, NodePath instanceLocation) {
         
@@ -65,13 +62,14 @@ public class PatternValidator extends BaseKeywordValidator {
         }
 
         try {
-            if (!matches(node.asString())) {
+            if (!executionContext.matchesRegex(this.compiledPattern, this.pattern, node.asString(),
+                    this.schemaLocation, instanceLocation)) {
                 executionContext.addError(error().instanceNode(node).instanceLocation(instanceLocation)
                         .evaluationPath(executionContext.getEvaluationPath()).locale(executionContext.getExecutionConfig().getLocale())
                         .arguments(this.pattern).build());
                 return;
             }
-        } catch (SchemaException | FailFastAssertionException e) {
+        } catch (SchemaException | FailFastAssertionException | ValidationLimitExceededException e) {
             throw e;
         } catch (RuntimeException e) {
             logger.error("Failed to apply pattern '{}' at {}: {}", this.pattern, instanceLocation, e.getMessage());

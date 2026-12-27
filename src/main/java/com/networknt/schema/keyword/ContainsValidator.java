@@ -80,13 +80,8 @@ public class ContainsValidator extends BaseKeywordValidator {
         int actual = 0, i = 0;
         List<Integer> indexes = new ArrayList<>(); // for the annotation
         if (null != this.schema && node.isArray()) {
-            // Save flag as nested schema evaluation shouldn't trigger fail fast
-            boolean failFast = executionContext.isFailFast();
-            List<Error> existingErrors = executionContext.getErrors();
-            try {
-                executionContext.setFailFast(false);
-                List<Error> test = new ArrayList<>();
-                executionContext.setErrors(test);
+            List<Error> test = new ArrayList<>();
+            try (FailFastScope ignored = new FailFastScope(executionContext, test)) {
                 for (JsonNode n : node) {
                     NodePath path = instanceLocation.append(i);
                     this.schema.validate(executionContext, n, rootNode, path);
@@ -98,10 +93,6 @@ public class ContainsValidator extends BaseKeywordValidator {
                     }
                     ++i;
                 }
-            } finally {
-                // Restore flag
-                executionContext.setFailFast(failFast);
-                executionContext.setErrors(existingErrors);
             }
             CountLimit m = DEFAULT_MINIMUM; // default to 1 if "min" not specified
             if (this.min != null) {

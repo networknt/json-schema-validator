@@ -415,7 +415,7 @@ Assertions contains the following additional information
 | Schema Node   | The `JsonNode` pointed to by the Schema Location. This is the schema data that caused the input data to fail. It is possible to get the location information by configuring the `SchemaRegistry` with a `NodeReader` that uses the `LocationJsonNodeFactoryFactory` and using `JsonNodes.tokenStreamLocationOf(schemaNode)`. |
 | Instance Node | The `JsonNode` pointed to by the Instance Location. This is the input data that failed validation. It is possible to get the location information by configuring the `SchemaRegistry` with a `NodeReader` that uses the `LocationJsonNodeFactoryFactory` and using `JsonNodes.tokenStreamLocationOf(instanceNode)`.          |
 | Error         | The error.                                                                                                                                                                                                                                                                                                                    |
-| Details       | Additional details that can be set by custom keyword validator implementations. The library will set the `property` and `index` details for certain errors. For instane the `required` keyword will set the `property`. Note that this is not part of the instance location as that points to the instance node.              |
+| Details       | Additional details that can be set by custom keyword validator implementations. The library will set the `property` and `index` details for certain errors. For instance the `required` keyword will set the `property`. Note that this is not part of the instance location as that points to the instance node.             |
 
 Annotations contains the following additional information
 
@@ -587,10 +587,22 @@ The following is sample output from the Hierarchical format.
 | `locale`                      | The locale to use for generating messages in `Error`. Note that this value is copied from `SchemaRegistryConfig` for each execution.                                                                                            | `Locale.getDefault()` |
 | `failFast`                    | Whether to return failure immediately when an assertion is generated. Note that this value is copied from `SchemaRegistryConfig` for each execution but is automatically set to `true` for the Boolean and Flag output formats. | `false`               |
 | `formatAssertionsEnabled`     | The default is to generate format assertions from Draft 4 to Draft 7 and to only generate annotations from Draft 2019-09. Setting to `true` or `false` will override the default behavior.                                      | `null`                |
-| `readOnly`                    | Used to indicate that the property should not be sent as part of the request payload, but only in the response payload. This affects the `readOnly` keyword used for the OpenAPI dialect.                                       | `null`                |
-| `writeOnly`                   | Used to indicate that the property should not be sent as part of the response payload, but only in the request payload. This affects the `writeOnly` keyword used for the OpenAPI dialect.                                      | `null`                |
+| `readOnly` | When enabled, rejects supplied properties marked `readOnly: true` and permits their omission from `required`, `dependentRequired` and array-valued `dependencies`. | `null` |
+| `writeOnly` | When enabled, rejects supplied properties marked `writeOnly: true` and permits their omission from `required`, `dependentRequired` and array-valued `dependencies`. | `null` |
 | `maxEvaluationSteps`          | Maximum admitted schema-entry and keyword-dispatch steps per validation or walk execution. Zero means unlimited; negative values are rejected. See [Validation execution limits](doc/validation-execution-limits.md). | `0` |
 | `maxEvaluationDepth`          | Maximum simultaneously active schema evaluation frames, including the root, references, and schema wrappers. Zero means unlimited; negative values are rejected. | `0` |
+
+Collecting annotations reports the schema values of `readOnly` and `writeOnly` independently of the execution policies.
+When a policy is enabled, only the boolean `false` disables its assertion, even if the schema uses a non-boolean value.
+The read-only and write-only policies follow `$ref` and `allOf` on the object and its properties.
+Branches of `anyOf`, schema dependencies and selected `then` or `else` branches inherit restrictions from the same object.
+A restriction in another alternative does not apply. The `if` condition, `not` and `oneOf` branches still test property presence without inheriting outer exemptions.
+For example, if `oneOf` requires either a read-only `id` or a `name`, sending just `name` matches exactly one branch.
+A branch that requires `id` still needs it even if it is the only viable branch.
+
+For compatibility, `required` also honors direct property flags in Draft 4 and 6 and beside `$ref` in Draft 7 and OpenAPI 3.0.
+With `preloadSchema(false)`, checking a missing property can load a referenced schema. If resolution fails, that reference grants no exemption.
+When the property is supplied, normal reference errors still apply.
 
 ### Schema Registry Configuration
 
@@ -638,9 +650,9 @@ The library assumes that the schemas being loaded are trusted. This security mod
 
 | Issue               | Description                                                                                                                                                                                                | Mitigation                                                                                                                                                                     |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Schema Loading      | The library by default will load schemas from the classpath and over the internet if needed.                                                                                                               | The `SchemaLoader` can be configured to block or allow certain IRIs for schema retrieval.                                                                                      |
+| Schema Loading      | The library by default will load schemas from the classpath and over the internet if needed.                                                                                                               | The `SchemaLoader` can be configured to block or allow certain IRIs for schema retrieval. The predicates also apply to each redirect target that `IriResourceLoader` follows, but not to one followed by a subclass of `IriResourceLoader` or by another `ResourceLoader`: such a loader must apply the policy itself, for example by passing it to the `IriResourceLoader(Predicate<AbsoluteIri>)` constructor. A prefix check should end with `/`, since `http://example.com` is also a prefix of `http://example.com.evil/`. |
 | Schema Caching      | The library by default preloads and caches references when loading schemas.                                                                                                                                | Set `cacheRefs` option in `SchemaRegistryConfig` to false.                                                                                                                     |
-| Regular Expressions | The library does not validate if a given regular expression is susceptable to denial of service ([ReDoS](https://owasp.org/www-community/attacks/Regular_expression_Denial_of_Service_-_ReDoS)).           | An `AllowRegularExpressionFactory` can be configured to perform validation on the regular expressions that are allowed.                                                        |
+| Regular Expressions | The library does not validate if a given regular expression is susceptible to denial of service ([ReDoS](https://owasp.org/www-community/attacks/Regular_expression_Denial_of_Service_-_ReDoS)).           | An `AllowRegularExpressionFactory` can be configured to perform validation on the regular expressions that are allowed.                                                        |
 | Validation Errors   | The library by default attempts to return all validation errors. The use of applicators such as `allOf` with a large number of schemas may result in a large number of validation errors taking up memory. | `failFast`, `OutputFormat.BOOLEAN`, and `OutputFormat.FLAG` can reduce work in some cases, but do not bound validation work or internal error allocation. See [Recursive applicators](#recursive-applicators). |
 
 ### Recursive applicators

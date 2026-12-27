@@ -16,6 +16,7 @@
 package com.networknt.schema.annotation;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -78,6 +79,10 @@ public class Annotations {
          */
         public static String format(Map<NodePath, List<Annotation>> annotations) {
             Map<String, Map<String, Map<String, Object>>> results = new LinkedHashMap<>();
+            // One copy of each distinct schema node for the whole result: the
+            // annotations that share a large default or examples node would
+            // otherwise each keep their own copy until serialization finishes.
+            IdentityHashMap<Object, Object> copies = new IdentityHashMap<>();
             for (List<Annotation> list : annotations.values()) {
                 for (Annotation annotation : list) {
                     String keyword = annotation.getKeyword();
@@ -86,7 +91,7 @@ public class Annotations {
                     Map<String, Object> values = results
                             .computeIfAbsent(instancePath, (key) -> new LinkedHashMap<>())
                             .computeIfAbsent(keyword, (key) -> new LinkedHashMap<>());
-                    values.put(evaluationPath, annotation.getValue());
+                    values.put(evaluationPath, annotation.getValue(copies));
                 }
             }
 
