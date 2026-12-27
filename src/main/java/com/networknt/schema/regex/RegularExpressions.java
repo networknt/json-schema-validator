@@ -160,10 +160,23 @@ public class RegularExpressions {
         LONGFORM_CHARACTER_PROPERTIES.put("Non_Spacing_Mark", "Mn");
         LONGFORM_CHARACTER_PROPERTIES.put("Spacing_Combining_Mark", "Mc");
         LONGFORM_CHARACTER_PROPERTIES.put("Decimal_Digit_Number", "Nd");
-        // Binary properties use the Is prefix in the JDK. Alpha must be replaced
-        // too, as in the JDK it is the POSIX class that only matches [a-zA-Z].
+        // Binary properties use the Is prefix in the JDK. Alpha, Lower and Upper must
+        // be replaced too, as in the JDK they are POSIX classes that only match ASCII.
+        // Hex_Digit is left out, as IsHex_Digit matches more characters than ECMA-262.
         LONGFORM_CHARACTER_PROPERTIES.put("Alphabetic", "IsAlphabetic");
         LONGFORM_CHARACTER_PROPERTIES.put("Alpha", "IsAlphabetic");
+        LONGFORM_CHARACTER_PROPERTIES.put("Lowercase", "IsLowercase");
+        LONGFORM_CHARACTER_PROPERTIES.put("Lower", "IsLowercase");
+        LONGFORM_CHARACTER_PROPERTIES.put("Uppercase", "IsUppercase");
+        LONGFORM_CHARACTER_PROPERTIES.put("Upper", "IsUppercase");
+        LONGFORM_CHARACTER_PROPERTIES.put("Ideographic", "IsIdeographic");
+        LONGFORM_CHARACTER_PROPERTIES.put("Ideo", "IsIdeographic");
+        LONGFORM_CHARACTER_PROPERTIES.put("Join_Control", "IsJoin_Control");
+        LONGFORM_CHARACTER_PROPERTIES.put("Join_C", "IsJoin_Control");
+        LONGFORM_CHARACTER_PROPERTIES.put("Noncharacter_Code_Point", "IsNoncharacter_Code_Point");
+        LONGFORM_CHARACTER_PROPERTIES.put("NChar", "IsNoncharacter_Code_Point");
+        LONGFORM_CHARACTER_PROPERTIES.put("ASCII_Hex_Digit", "XDigit");
+        LONGFORM_CHARACTER_PROPERTIES.put("AHex", "XDigit");
         LONGFORM_CHARACTER_PROPERTIES.put("White_Space", "IsWhite_Space");
         LONGFORM_CHARACTER_PROPERTIES.put("WSpace", "IsWhite_Space");
         LONGFORM_CHARACTER_PROPERTIES.put("space", "IsWhite_Space");
