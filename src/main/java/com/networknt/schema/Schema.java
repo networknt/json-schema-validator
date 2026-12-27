@@ -143,10 +143,17 @@ public class Schema implements Validator {
          *     executionContext.evaluationPath.addLast(this.schemaLocation.getFragment().getElement(x)); 
          * }
          */
+        NodePath callerPath = executionContext.evaluationSchema.isEmpty() ? null : executionContext.evaluationPath;
         if (!executionContext.isEvaluationLimited() && !executionContext.isEvaluationAborted()) {
             executionContext.evaluationPath = atRoot();
         }
-        validate(executionContext, node, node, atRoot());
+        try {
+            validate(executionContext, node, node, atRoot());
+        } finally {
+            if (callerPath != null) {
+                executionContext.evaluationPath = callerPath;
+            }
+        }
     }
 
     /**
@@ -1189,12 +1196,7 @@ public class Schema implements Validator {
      */
     public <T> T validate(ExecutionContext executionContext, JsonNode node, OutputFormat<T> format,
             ExecutionContextCustomizer executionCustomizer) {
-        // A nested formatted result owns its diagnostics, including the fail-fast singleton.
-        List<Error> callerErrors = executionContext.evaluationSchema.isEmpty() ? null : executionContext.getErrors();
-        if (callerErrors != null) {
-            executionContext.setErrors(new ArrayList<>());
-        }
-        try {
+        try (ExecutionContext.NestedEvaluation nested = executionContext.nestedEvaluation(format, false)) {
             format.customize(executionContext, this.schemaContext);
             if (executionCustomizer != null) {
                 executionCustomizer.customize(executionContext, this.schemaContext);
@@ -1202,14 +1204,13 @@ public class Schema implements Validator {
             try {
                 validate(executionContext, node);
             } catch (FailFastAssertionException e) {
+                if (nested != null) {
+                    nested.recordDelegatedError(e.getError());
+                }
                 executionContext.setErrors(e.getErrors());
             }
             executionContext.checkEvaluationAborted();
             return format.format(this, executionContext, this.schemaContext);
-        } finally {
-            if (callerErrors != null) {
-                executionContext.setErrors(callerErrors);
-            }
         }
     }
 
@@ -1573,16 +1574,17 @@ public class Schema implements Validator {
     private <T> T walkAtNodeInternal(ExecutionContext executionContext, JsonNode node, JsonNode rootNode,
             NodePath instanceLocation, boolean validate, OutputFormat<T> format,
             ExecutionContextCustomizer executionCustomizer) {
-        if (executionCustomizer != null) {
-            executionCustomizer.customize(executionContext, this.schemaContext);
+        try (ExecutionContext.NestedEvaluation nested = executionContext.nestedEvaluation(format, true)) {
+            if (executionCustomizer != null) {
+                executionCustomizer.customize(executionContext, this.schemaContext);
+            }
+            if (!executionContext.isEvaluationLimited() && !executionContext.isEvaluationAborted()) {
+                executionContext.evaluationPath = atRoot();
+            }
+            walk(executionContext, node, rootNode, instanceLocation, validate);
+            executionContext.checkEvaluationAborted();
+            return format.format(this, executionContext, this.schemaContext);
         }
-        // Walk through the schema.
-        if (!executionContext.isEvaluationLimited() && !executionContext.isEvaluationAborted()) {
-            executionContext.evaluationPath = atRoot();
-        }
-        walk(executionContext, node, rootNode, instanceLocation, validate);
-        executionContext.checkEvaluationAborted();
-        return format.format(this, executionContext, this.schemaContext);
     }
 
     @Override
@@ -1617,6 +1619,10 @@ public class Schema implements Validator {
             for (KeywordValidator validator : validators) {
                 if (executionContext.isEvaluationLimited()) {
                     executionContext.admitKeyword(validator.getSchemaLocation(), instanceLocation, validator.getKeyword());
+                } else if (executionContext.getErrors() != keywordErrors) {
+                    // A previous post-walk listener may have copied or cleared the list.
+                    keywordErrors = executionContext.getErrors();
+                    currentErrors = Math.min(currentErrors, keywordErrors.size());
                 }
                 try {
                     // Call all the pre-walk listeners. If at least one of the pre walk listeners
@@ -1642,7 +1648,12 @@ public class Schema implements Validator {
                     // Call all the post-walk listeners.
                     try {
                         if (!executionContext.isEvaluationAborted() && executionContext.getErrors() != keywordErrors) {
-                            throw new IllegalStateException("Keyword walk must restore its temporary error list");
+                            if (executionContext.isEvaluationLimited()) {
+                                throw new IllegalStateException("Keyword walk must restore its temporary error list");
+                            }
+                            // An unlimited walk listener may deliberately replace the list.
+                            keywordErrors = executionContext.getErrors();
+                            currentErrors = Math.min(currentErrors, keywordErrors.size());
                         }
                         executionContext.getWalkConfig().getKeywordWalkHandler().postWalk(executionContext,
                                 validator.getKeyword(), node, rootNode, instanceLocation,

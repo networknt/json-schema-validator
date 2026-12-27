@@ -276,7 +276,7 @@ class ExecutionLimitsTest {
     }
 
     @Test
-    void walkRejectsUnrestoredErrorListInsteadOfClampingItsOffset() {
+    void limitedWalkRejectsUnrestoredErrorListInsteadOfClampingItsOffset() {
         AbstractKeyword keyword = new AbstractKeyword("replaceErrors") {
             public KeywordValidator newValidator(SchemaLocation location, JsonNode value,
                     Schema parent, SchemaContext schemaContext) {
@@ -289,7 +289,7 @@ class ExecutionLimitsTest {
         };
         Schema schema = SchemaRegistry.withDialect(Dialect.builder("urn:limits:replace", Dialects.getDraft202012())
                 .keyword(keyword).build()).getSchema("{\"replaceErrors\":true}");
-        ExecutionContext context = context(0, 0);
+        ExecutionContext context = context(10, 0);
         context.addError(Error.builder().keyword("existing").message("existing").build());
         AtomicInteger completions = new AtomicInteger();
         context.walkConfig(config -> config.keywordWalkHandler(KeywordWalkHandler.builder()
@@ -709,6 +709,32 @@ class ExecutionLimitsTest {
         assertEquals(2, postCalls.get());
         assertEquals(1, parent.size());
         assertUnwound(context, parent);
+    }
+
+    @Test
+    void wrappedLimitFailureRemainsSerializable() throws Exception {
+        ExecutionContext context = context(2, 0);
+        context.walkConfig(config -> config.keywordWalkHandler(KeywordWalkHandler.builder()
+                .keywordWalkListener(new WalkListener() {
+                    public WalkFlow onWalkStart(WalkEvent event) {
+                        try {
+                            schema("{}").validate(context, event.getInstanceNode());
+                        } catch (ValidationLimitExceededException abort) {
+                            throw new IllegalStateException("wrapper", new RuntimeException(abort));
+                        }
+                        return WalkFlow.CONTINUE;
+                    }
+                    public void onWalkEnd(WalkEvent event, List<Error> errors) { }
+                }).build()));
+        ValidationLimitExceededException failure = assertThrows(ValidationLimitExceededException.class,
+                () -> schema("{\"type\":\"string\"}").walk(context, node("1"), true));
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ObjectOutputStream stream = new ObjectOutputStream(bytes)) { stream.writeObject(failure); }
+        try (ObjectInputStream stream = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            ValidationLimitExceededException restored = (ValidationLimitExceededException) stream.readObject();
+            assertEquals(failure.getLimitKind(), restored.getLimitKind());
+        }
+        assertEquals(0, failure.getSuppressed().length);
     }
 
     private static Schema swallowingSchema(AtomicReference<ValidationLimitExceededException> swallowed) {

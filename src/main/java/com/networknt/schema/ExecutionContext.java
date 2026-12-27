@@ -19,6 +19,7 @@ package com.networknt.schema;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -143,11 +144,35 @@ public class ExecutionContext {
 
     void preserveEvaluationAbort(Throwable failure) {
         if (evaluationAbort != null) {
-            if (failure != evaluationAbort) {
+            if (failure != evaluationAbort && !referencesAbort(failure)) {
                 evaluationAbort.addSuppressed(failure);
             }
             throw evaluationAbort;
         }
+    }
+
+    // A reference back to the abort would leave its serialization proxy in the
+    // throwable graph during deserialization. Other failures may be cyclic too.
+    private boolean referencesAbort(Throwable failure) {
+        IdentityHashMap<Throwable, Boolean> seen = new IdentityHashMap<>();
+        ArrayDeque<Throwable> pending = new ArrayDeque<>();
+        pending.push(failure);
+        while (!pending.isEmpty()) {
+            Throwable current = pending.pop();
+            if (current == evaluationAbort) {
+                return true;
+            }
+            if (seen.put(current, Boolean.TRUE) == null) {
+                Throwable cause = current.getCause();
+                if (cause != null) {
+                    pending.push(cause);
+                }
+                for (Throwable suppressed : current.getSuppressed()) {
+                    pending.push(suppressed);
+                }
+            }
+        }
+        return false;
     }
 
     private ExecutionConfig executionConfig;
@@ -245,6 +270,48 @@ public class ExecutionContext {
      * This valid is determined by the previous validator.
      */
     private Boolean failFast = null;
+
+    NestedEvaluation nestedEvaluation(OutputFormat<?> format, boolean walk) {
+        checkEvaluationAborted();
+        return evaluationSchema.isEmpty() ? null : new NestedEvaluation(format, walk);
+    }
+
+    // A formatted call from a keyword or listener shares the active budget.
+    // Restore both the configuration and the possibly unset fail-fast override.
+    final class NestedEvaluation implements AutoCloseable {
+        private final ExecutionConfig callerConfig = executionConfig;
+        private final Boolean callerFailFast = failFast;
+        private final NodePath callerPath = evaluationPath;
+        private final List<Error> callerErrors = errors;
+        private final boolean sharedErrors;
+
+        private NestedEvaluation(OutputFormat<?> format, boolean walk) {
+            // Only validate calls format.customize and catches fail-fast assertions.
+            boolean predicate = !walk && (format instanceof OutputFormat.Boolean || format instanceof OutputFormat.Flag);
+            sharedErrors = !walk && !predicate && !(format instanceof OutputFormat.Result);
+            if (!sharedErrors) {
+                errors = new ArrayList<>();
+            }
+            if (predicate) {
+                failFast = null;
+            }
+        }
+
+        void recordDelegatedError(Error error) {
+            // addError normally appended it already, unless a keyword used a temporary list.
+            if (sharedErrors && (callerErrors.isEmpty() || callerErrors.get(callerErrors.size() - 1) != error)) {
+                callerErrors.add(error);
+            }
+        }
+
+        @Override
+        public void close() {
+            executionConfig = callerConfig;
+            failFast = callerFailFast;
+            evaluationPath = callerPath;
+            errors = callerErrors;
+        }
+    }
 
     /**
      * Creates an execution context.
