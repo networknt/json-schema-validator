@@ -95,6 +95,7 @@ class IdnEmailFormatTest {
     /** The {@code IPv6:} tag of an address literal is case-insensitive, as in {@code email}. */
     @ParameterizedTest
     @ValueSource(strings = { "a@[IPv6:::1]", "a@[ipv6:::1]", "a@[IPV6:::1]",
+            "a@[IPv6:2001:DB8::1]", "a@[IPv6:::]",
             "a@[IPv6:::ffff:192.0.2.1]", "a@[IPv6:2001:db8:0:0:0:0:192.0.2.1]",
             "a@[ipv6:1:2:3::4:5:6]", "a@[IPv6:1:2::3:4:192.0.2.1]" })
     void ipv6AddressLiteralTagIsCaseInsensitive(String email) {

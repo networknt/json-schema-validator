@@ -6,10 +6,14 @@ import java.util.regex.Pattern;
 import com.networknt.org.apache.commons.validator.routines.EmailValidator;
 import com.networknt.org.apache.commons.validator.routines.InetAddressValidator;
 
-/** Validates email address literals using the syntax of RFC 5321 section 4.1.3. */
+/**
+ * Validates email address literals using RFC 5321 section 4.1.3 with one restriction.
+ * For compatibility with {@link InetAddressValidator}, IPv4 octets with leading
+ * zeros are rejected both in IPv4 literals and in the IPv4 tail of an IPv6 literal.
+ */
 class IPv6AwareEmailValidator extends EmailValidator {
     private static final long serialVersionUID = 1L;
-    // CASE_INSENSITIVE without UNICODE_CASE matches only ASCII variants of the tag.
+    // CASE_INSENSITIVE without UNICODE_CASE folds ASCII letters only, both in the tag and in hex digits.
     private static final Pattern IPV6_LITERAL = Pattern.compile("\\[IPv6:([0-9a-f:.]+)\\]", Pattern.CASE_INSENSITIVE);
 
     /**
