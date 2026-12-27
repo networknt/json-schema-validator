@@ -40,7 +40,6 @@ import com.networknt.schema.path.PathType;
 import com.networknt.schema.resource.ClasspathResourceLoader;
 import com.networknt.schema.resource.InputStreamSource;
 import com.networknt.schema.resource.ResourceLoader;
-import com.networknt.schema.annotation.Annotation;
 import com.networknt.schema.keyword.KeywordType;
 import com.networknt.schema.utils.JsonNodes;
 
@@ -616,6 +615,8 @@ public class Schema implements Validator {
         if (this.unevaluatedItemsPresent) {
             executionContext.unevaluatedItemsPresent = this.unevaluatedItemsPresent;
         }
+        int annotationMark = executionContext.annotationMark();
+        boolean valid = false;
         try {
             int currentErrors = executionContext.getErrors().size();
             for (KeywordValidator v : validators) {
@@ -628,22 +629,10 @@ public class Schema implements Validator {
                     executionContext.evaluationSchemaPath.removeLast();
                 }
             }
-            if (executionContext.getErrors().size() > currentErrors) {
-                // Failed with assertion set result and drop all annotations from this schema
-                // and all subschemas
-                List<Annotation> annotations = executionContext.getAnnotations().asMap().get(instanceLocation);
-                if (annotations != null) {
-                    for (Annotation annotation : annotations) {
-                        if (annotation.getEvaluationPath().startsWith(executionContext.getEvaluationPath())) {
-                            annotation.setValid(false);
-                        }
-                    }
-                }
-                
-                //executionContext.getInstanceResults().setResult(instanceLocation, getSchemaLocation(), executionContext.getEvaluationPath(), false);
-            }
+            valid = executionContext.getErrors().size() == currentErrors;
         } finally {
             executionContext.evaluationSchema.removeLast();
+            executionContext.finishAnnotations(annotationMark, valid);
             executionContext.unevaluatedPropertiesPresent = unevaluatedPropertiesPresent;
             executionContext.unevaluatedItemsPresent = unevaluatedItemsPresent;
         }
@@ -1563,6 +1552,8 @@ public class Schema implements Validator {
         if (this.unevaluatedItemsPresent) {
             executionContext.unevaluatedItemsPresent = this.unevaluatedItemsPresent;
         }
+        int annotationMark = executionContext.annotationMark();
+        boolean valid = false;
         try {
             int currentErrors = executionContext.getErrors().size();
             for (KeywordValidator validator : validators) {
@@ -1589,8 +1580,10 @@ public class Schema implements Validator {
                             executionContext.getErrors().subList(currentErrors, executionContext.getErrors().size()));
                 }
             }
+            valid = !shouldValidateSchema || executionContext.getErrors().size() == currentErrors;
         } finally {
             executionContext.evaluationSchema.removeLast();
+            executionContext.finishAnnotations(annotationMark, valid);
             executionContext.unevaluatedPropertiesPresent = unevaluatedPropertiesPresent;
             executionContext.unevaluatedItemsPresent = unevaluatedItemsPresent;
         }
