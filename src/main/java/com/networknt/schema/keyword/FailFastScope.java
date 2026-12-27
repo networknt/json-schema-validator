@@ -27,17 +27,11 @@ final class FailFastScope implements AutoCloseable {
     private final boolean failFast;
     private final List<Error> previousErrors;
 
-    FailFastScope(ExecutionContext context) {
-        this(context, null);
-    }
-
     FailFastScope(ExecutionContext context, List<Error> childErrors) {
         this.context = context;
         this.failFast = context.isFailFast();
-        this.previousErrors = childErrors == null ? null : context.getErrors();
-        if (childErrors != null) {
-            context.setErrors(childErrors);
-        }
+        this.previousErrors = context.getErrors();
+        context.setErrors(childErrors);
         context.setFailFast(false);
     }
 
@@ -48,8 +42,6 @@ final class FailFastScope implements AutoCloseable {
     @Override
     public void close() {
         context.setFailFast(failFast);
-        if (previousErrors != null) {
-            context.setErrors(previousErrors);
-        }
+        context.setErrors(previousErrors);
     }
 }

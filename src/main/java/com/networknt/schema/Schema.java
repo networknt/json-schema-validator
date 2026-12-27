@@ -142,7 +142,8 @@ public class Schema implements Validator {
          *     executionContext.evaluationPath.addLast(this.schemaLocation.getFragment().getElement(x)); 
          * }
          */
-        if (!executionContext.isEvaluationLimited() && !executionContext.isEvaluationAborted()) {
+        if (executionContext.evaluationSchema.isEmpty() && !executionContext.isEvaluationLimited()
+                && !executionContext.isEvaluationAborted()) {
             executionContext.evaluationPath = atRoot();
         }
         validate(executionContext, node, node, atRoot());
@@ -1188,10 +1189,19 @@ public class Schema implements Validator {
         try {
             validate(executionContext, node);
         } catch (FailFastAssertionException e) {
-            executionContext.setErrors(e.getErrors());
+            handleFailFast(executionContext, e);
         }
         executionContext.checkEvaluationAborted();
         return format.format(this, executionContext, this.schemaContext);
+    }
+
+    private static void handleFailFast(ExecutionContext context, FailFastAssertionException failure) {
+        // Nested calls share the enclosing evaluation's error list. Only the
+        // outermost formatter may replace it, after all keyword scopes unwind.
+        if (!context.evaluationSchema.isEmpty()) {
+            throw failure;
+        }
+        context.setErrors(new ArrayList<>(failure.getErrors()));
     }
 
     /**
@@ -1554,14 +1564,14 @@ public class Schema implements Validator {
             executionCustomizer.customize(executionContext, this.schemaContext);
         }
         // Walk through the schema.
-        if (!executionContext.isEvaluationLimited() && !executionContext.isEvaluationAborted()) {
+        if (executionContext.evaluationSchema.isEmpty() && !executionContext.isEvaluationLimited()
+                && !executionContext.isEvaluationAborted()) {
             executionContext.evaluationPath = atRoot();
         }
         try {
             walk(executionContext, node, rootNode, instanceLocation, validate);
         } catch (FailFastAssertionException e) {
-            // As in validate, fail fast stops the walk at the first error
-            executionContext.setErrors(e.getErrors());
+            handleFailFast(executionContext, e);
         }
         executionContext.checkEvaluationAborted();
         return format.format(this, executionContext, this.schemaContext);

@@ -31,6 +31,8 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 ### Changed
 
 - With fail-fast enabled, a validating `walk` now returns the first error like `validate` instead of throwing `FailFastAssertionException`. [#1388](https://github.com/networknt/json-schema-validator/pull/1388)
+- With fail-fast enabled, `validate` and validating walks now stop at the first applicable error for the following keywords.
+  - `unevaluatedProperties` stops at the first failing property. Previously it could report several errors or lose the first error when a later keyword failed.
   - A failing `anyOf` returns only the first branch error. If a discriminator selects a failing branch, it returns that branch's first error.
   - A failing `oneOf` returns its own error without additional branch errors. An unmapped discriminator value stops `oneOf` or `anyOf` at the discriminator error.
   - `propertyNames` returns its own error at the object's location for the first invalid name. Previously it returned the inner error, such as `maxLength`, at the property's location.

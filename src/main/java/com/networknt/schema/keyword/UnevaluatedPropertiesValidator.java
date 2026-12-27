@@ -122,21 +122,19 @@ public class UnevaluatedPropertiesValidator extends BaseKeywordValidator {
             }
         }
 
-        try (FailFastScope ignored = new FailFastScope(executionContext)) {
-            for (Iterator<String> it = node.propertyNames().iterator(); it.hasNext();) {
-                String fieldName = it.next();
-                if (!existingEvaluatedProperties.contains(fieldName)) {
-                    evaluatedProperties.add(fieldName);
-                    if (this.schemaNode.isBoolean() && this.schemaNode.booleanValue() == false) {
-                        // All fails as "unevaluatedProperties: false"
-                        executionContext.addError(error().instanceNode(node).instanceLocation(instanceLocation).property(fieldName)
-                                .evaluationPath(executionContext.getEvaluationPath()).arguments(fieldName).locale(executionContext.getExecutionConfig().getLocale())
-                                .build());
-                    } else {
-                        // Schema errors will be reported as is
-                        this.schema.validate(executionContext, node.get(fieldName), node,
-                                instanceLocation.append(fieldName));
-                    }
+        for (Iterator<String> it = node.propertyNames().iterator(); it.hasNext();) {
+            String fieldName = it.next();
+            if (!existingEvaluatedProperties.contains(fieldName)) {
+                evaluatedProperties.add(fieldName);
+                if (this.schemaNode.isBoolean() && this.schemaNode.booleanValue() == false) {
+                    // All fails as "unevaluatedProperties: false"
+                    executionContext.addError(error().instanceNode(node).instanceLocation(instanceLocation).property(fieldName)
+                            .evaluationPath(executionContext.getEvaluationPath()).arguments(fieldName).locale(executionContext.getExecutionConfig().getLocale())
+                            .build());
+                } else {
+                    // Schema errors will be reported as is
+                    this.schema.validate(executionContext, node.get(fieldName), node,
+                            instanceLocation.append(fieldName));
                 }
             }
         }

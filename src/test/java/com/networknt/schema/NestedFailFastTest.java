@@ -28,6 +28,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.networknt.schema.walk.KeywordWalkHandler;
+import com.networknt.schema.walk.WalkEvent;
+import com.networknt.schema.walk.WalkFlow;
+import com.networknt.schema.walk.WalkListener;
+
 class NestedFailFastTest {
     private static final SchemaRegistry REGISTRY = SchemaRegistry.withDefaultDialect(
             SpecificationVersion.DRAFT_2020_12, builder -> builder.schemaRegistryConfig(
@@ -61,6 +66,56 @@ class NestedFailFastTest {
         assertEquals(List.of(expected), errors.stream().map(Error::getKeyword).toList(), schemaText);
         List<Error> walked = schema.walk(input, InputFormat.JSON, true).getErrors();
         assertEquals(List.of(expected), walked.stream().map(Error::getKeyword).toList(), schemaText);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void listenerSharesTheOuterWalksErrorList(boolean nestedWalk) {
+        Schema outer = REGISTRY.getSchema("{\"properties\":{\"x\":{\"type\":\"string\"}}}");
+        Schema nested = REGISTRY.getSchema("{\"const\":1}");
+        ExecutionContext context = outer.createExecutionContext();
+        context.walkConfig(builder -> builder.keywordWalkHandler(KeywordWalkHandler.builder()
+                .keywordWalkListener("type", new WalkListener() {
+                    @Override
+                    public WalkFlow onWalkStart(WalkEvent event) {
+                        evaluate(nested, event.getExecutionContext(), "0", nestedWalk);
+                        return WalkFlow.CONTINUE;
+                    }
+
+                    @Override
+                    public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                    }
+                }).build()));
+
+        List<Error> errors = evaluate(outer, context, "{\"x\":0}", true);
+        assertEquals(1, errors.size());
+        assertEquals("const", errors.get(0).getKeyword());
+        assertEquals("/properties/x/const", errors.get(0).getEvaluationPath().toString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void contextCanReportAnotherFailure(boolean walk) {
+        Schema schema = REGISTRY.getSchema("{\"type\":\"string\",\"minLength\":3}");
+        ExecutionContext context = schema.createExecutionContext();
+        assertEquals("type", evaluate(schema, context, "1", walk).get(0).getKeyword());
+        List<Error> second = evaluate(schema, context, "\"x\"", walk);
+        assertEquals(1, second.size());
+        assertEquals("minLength", second.get(0).getKeyword());
+    }
+
+    private static List<Error> evaluate(Schema schema, ExecutionContext context, String input, boolean walk) {
+        return walk ? schema.walk(context, input, InputFormat.JSON, OutputFormat.DEFAULT, true)
+                : schema.validate(context, input, InputFormat.JSON);
+    }
+
+    @Test
+    void unevaluatedPropertiesStopsAtTheFirstFailure() {
+        String input = "{\"a\":1,\"b\":2}";
+        check("{\"unevaluatedProperties\":false}", input, "unevaluatedProperties");
+        check("{\"allOf\":[{\"unevaluatedProperties\":false},{\"required\":[\"c\"]}]}", input,
+                "unevaluatedProperties");
+        check("{\"unevaluatedProperties\":{\"type\":\"string\"}}", input, "type");
     }
 
     @Test
