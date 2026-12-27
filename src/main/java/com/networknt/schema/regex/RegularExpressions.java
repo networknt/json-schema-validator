@@ -17,6 +17,8 @@ package com.networknt.schema.regex;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 /**
  * Utility methods for Regular Expressions.
@@ -109,6 +111,10 @@ public class RegularExpressions {
      */
     private static final Map<String, String> LONGFORM_CHARACTER_PROPERTIES;
     
+    // IsHex_Digit also matches decimal digits outside the ASCII and fullwidth ranges.
+    private static final String HEX_DIGITS = "0-9A-Fa-f\\uFF10-\\uFF19\\uFF21-\\uFF26\\uFF41-\\uFF46";
+    private static final Map<String, String> CHARACTER_RANGES = Map.of("Hex_Digit", HEX_DIGITS, "Hex", HEX_DIGITS);
+
     static {
         GENERAL_CATEGORIES = new HashMap<>();
         GENERAL_CATEGORIES.put("Letter", "L");
@@ -162,7 +168,6 @@ public class RegularExpressions {
         LONGFORM_CHARACTER_PROPERTIES.put("Decimal_Digit_Number", "Nd");
         // Binary properties use the Is prefix in the JDK. Alpha, Lower and Upper must
         // be replaced too, as in the JDK they are POSIX classes that only match ASCII.
-        // Hex_Digit is left out, as IsHex_Digit matches more characters than ECMA-262.
         LONGFORM_CHARACTER_PROPERTIES.put("Alphabetic", "IsAlphabetic");
         LONGFORM_CHARACTER_PROPERTIES.put("Alpha", "IsAlphabetic");
         LONGFORM_CHARACTER_PROPERTIES.put("Lowercase", "IsLowercase");
@@ -182,6 +187,35 @@ public class RegularExpressions {
         LONGFORM_CHARACTER_PROPERTIES.put("space", "IsWhite_Space");
         LONGFORM_CHARACTER_PROPERTIES.put("Assigned", "IsAssigned");
         LONGFORM_CHARACTER_PROPERTIES.put("Any", "all");
+        addEmojiProperty("Emoji", "Emoji");
+        addEmojiProperty("Emoji_Presentation", "EPres");
+        addEmojiProperty("Emoji_Modifier", "EMod");
+        addEmojiProperty("Emoji_Modifier_Base", "EBase");
+        addEmojiProperty("Emoji_Component", "EComp");
+        addEmojiProperty("Extended_Pictographic", "ExtPict");
+    }
+
+    private static void addEmojiProperty(String property, String alias) {
+        String jdkName = "Is" + property;
+        try {
+            Pattern.compile("\\p{" + jdkName + "}");
+            LONGFORM_CHARACTER_PROPERTIES.put(property, jdkName);
+            LONGFORM_CHARACTER_PROPERTIES.put(alias, jdkName);
+        } catch (PatternSyntaxException unsupported) {
+            // Leave the property unchanged if the runtime does not support it.
+        }
+    }
+
+    static void checkHexRangeSyntax(String regex) {
+        if (regex.indexOf('[') >= 0 && (regex.contains("-\\p{Hex") || regex.contains("-\\P{Hex"))) {
+            // The JDK treats a hyphen before a nested class as literal. Check syntax with
+            // a property before expanding Hex, so the JDK can distinguish [x-\p{Hex}]
+            // from valid forms such as [-\p{Hex}] and [a-z-\p{Hex}].
+            Map<String, String> syntaxProperties = new HashMap<>(LONGFORM_CHARACTER_PROPERTIES);
+            syntaxProperties.put("Hex", "XDigit");
+            syntaxProperties.put("Hex_Digit", "XDigit");
+            Pattern.compile(replaceCharacterProperties(regex, syntaxProperties));
+        }
     }
 
     /**
@@ -192,7 +226,7 @@ public class RegularExpressions {
      * @return the replacement
      */
     public static String replaceLongformCharacterProperties(String regex) {
-        return replaceCharacterProperties(regex, LONGFORM_CHARACTER_PROPERTIES);
+        return replaceCharacterProperties(regex, LONGFORM_CHARACTER_PROPERTIES, CHARACTER_RANGES);
     }
 
     /**
@@ -205,6 +239,11 @@ public class RegularExpressions {
      * @return the replacement
      */
     public static String replaceCharacterProperties(String regex, Map<String, String> replacements) {
+        return replaceCharacterProperties(regex, replacements, Map.of());
+    }
+
+    private static String replaceCharacterProperties(String regex, Map<String, String> replacements,
+            Map<String, String> ranges) {
         if (regex.indexOf("\\p{") == -1 && regex.indexOf("\\P{") == -1) {
             return regex;
         }
@@ -230,16 +269,7 @@ public class RegularExpressions {
                 int end = findClosingBrace(regex, i + 3);
 
                 if (end != -1) {
-                    // Found valid \p{...} or \P{...} outside a literal block
-                    result.append(regex, i, i + 3);
-                    String characterClass = regex.substring(i + 3, end);
-                    String replacement = replaceCharacterProperty(characterClass, replacements);
-                    if (replacement == null) {
-                        result.append(characterClass);
-                    } else {
-                        result.append(replacement);
-                    }
-                    result.append("}");
+                    appendProperty(result, regex.charAt(i + 1), regex.substring(i + 3, end), replacements, ranges);
                     i = end; // Skip the entire \p{...} sequence
                     continue;
                 }
@@ -261,6 +291,17 @@ public class RegularExpressions {
             result.append(ch);
         }
         return result.toString();
+    }
+
+    private static void appendProperty(StringBuilder result, char kind, String property,
+            Map<String, String> replacements, Map<String, String> ranges) {
+        String range = ranges.get(property);
+        if (range != null) {
+            result.append(kind == 'P' ? "[^" : "[").append(range).append(']');
+        } else {
+            String replacement = replaceCharacterProperty(property, replacements);
+            result.append('\\').append(kind).append('{').append(replacement == null ? property : replacement).append('}');
+        }
     }
 
     /**
