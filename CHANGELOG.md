@@ -49,6 +49,11 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 - `uri-template` no longer throws `StackOverflowError` on long templates, such as a 5,000-character literal or an expression with a 1,000-character variable name. Runs of literal and variable-name characters are matched without recursion.
 - `json-pointer` and `relative-json-pointer` no longer throw `StackOverflowError` with format assertions on when a reference token is long; 3.0.9 threw it at about 5,000 characters. Reference tokens are matched possessively, so a token of 100,000 characters is accepted too.
 - Prevent descendant discriminator state from leaking between `oneOf` and `anyOf` branches in OpenAPI 3.0 and 3.1. [#1378](https://github.com/networknt/json-schema-validator/issues/1378)
+- With the default JDK regular expression engine, more ECMA-262 Unicode property names work in `pattern` and `patternProperties`; before, a schema that used them failed to load. `\p{Alpha}` is listed under Breaking changes. [#1410](https://github.com/networknt/json-schema-validator/issues/1410)
+  - The long general category names in the `gc=` and `General_Category=` forms, such as `\p{gc=Letter}`.
+  - `Nonspacing_Mark`, `Spacing_Mark`, `Decimal_Number`, `Combining_Mark`, `punct` and `cntrl`.
+  - `Alphabetic`, `White_Space`, `WSpace`, `space`, `Assigned` and `Any`.
+  - `Non_Spacing_Mark`, `Spacing_Combining_Mark` and `Decimal_Digit_Number` are not ECMA-262 names. They still work on their own but are deprecated: use `Nonspacing_Mark`, `Spacing_Mark` and `Decimal_Number` instead.
 
 ### Security
 
