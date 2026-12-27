@@ -84,7 +84,20 @@ class AbsoluteIriTest {
         "dir/main.json, /child.json, /child.json",
         "https://b.com/a/b/../main.json, ../child.json, https://b.com/child.json",
         "https://b.com/a/b/./main.json, ../child.json, https://b.com/a/child.json",
-        "https://b.com/a/../main.json, child.json, https://b.com/child.json",
+        "https://b.com/a/../main.json, child.json, https://b.com/a/../child.json",
+        "https://b.com/a/../main.json, sub/../child.json, https://b.com/a/../child.json",
+        "https://b.com/a/../d/main.json, ../child.json, https://b.com/a/../child.json",
+        "https://b.com/a/../main.json, ../child.json, https://b.com/child.json",
+        "file:../schemas/main.json, child.json, file:../schemas/child.json",
+        "file:../schemas/main.json, ../../child.json, file:../../child.json",
+        "../shared/main.json, child.json, ../shared/child.json",
+        "main.json, ../child.json, ../child.json",
+        "classpath:../common/a.json, b.json, classpath:../common/b.json",
+        "jar:file:../p.jar!/s/main.json, child.json, jar:file:../p.jar!/s/child.json",
+        "classpath://schema/../common/a.json, b.json, classpath://schema/../common/b.json",
+        "/main.json, .//x/y.json, /.//x/y.json",
+        "file:/main.json, .//x/y.json, file:/.//x/y.json",
+        "https://b.com/main.json, .//x/y.json, https://b.com//x/y.json",
         "main.json, ./a:b.json, ./a:b.json",
         "dir/main.json, ../a:b.json, ./a:b.json",
         "dir/main.json, ./a:b.json, dir/a:b.json",
@@ -94,6 +107,12 @@ class AbsoluteIriTest {
     })
     void resolveRelativeReference(String base, String reference, String expected) {
         assertEquals(expected, AbsoluteIri.resolve(base, reference));
+    }
+
+    @Test
+    void emptyPathSegmentDoesNotIntroduceAuthority() {
+        AbsoluteIri child = AbsoluteIri.of("/main.json").resolve(".//x/y.json");
+        assertEquals("/z.json", child.resolve("/z.json").toString());
     }
 
     @Test
