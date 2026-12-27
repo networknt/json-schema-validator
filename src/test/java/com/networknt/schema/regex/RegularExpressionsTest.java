@@ -90,6 +90,10 @@ public class RegularExpressionsTest {
         ALPHA("\\p{gc=Alpha}"),
         ALPHA_LONG_NAME("\\p{General_Category=Alpha}"),
         NEGATED_ANY("\\P{gc=Any}"),
+        DEPRECATED_NON_SPACING_MARK("\\p{gc=Non_Spacing_Mark}"),
+        DEPRECATED_SPACING_COMBINING_MARK("\\p{gc=Spacing_Combining_Mark}"),
+        DEPRECATED_DECIMAL_DIGIT_NUMBER("\\p{gc=Decimal_Digit_Number}"),
+        DEPRECATED_DECIMAL_DIGIT_NUMBER_LONG_NAME("\\p{General_Category=Decimal_Digit_Number}"),
         ;
 
         String regex;
@@ -100,11 +104,12 @@ public class RegularExpressionsTest {
     }
 
     /**
-     * A binary property is not a value of General_Category, so it is left unchanged.
+     * Binary properties and the deprecated names are not values of General_Category,
+     * so they are left unchanged.
      */
     @ParameterizedTest
     @EnumSource(GeneralCategoryValueInput.class)
-    void binaryPropertyIsNotReplacedAsGeneralCategory(GeneralCategoryValueInput input) {
+    void otherNameIsNotReplacedAsGeneralCategory(GeneralCategoryValueInput input) {
         assertEquals(input.regex, RegularExpressions.replaceLongformCharacterProperties(input.regex));
     }
 }

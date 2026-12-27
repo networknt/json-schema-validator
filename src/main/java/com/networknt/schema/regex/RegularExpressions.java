@@ -105,7 +105,7 @@ public class RegularExpressions {
 
     /**
      * The properties that are replaced when they are used on their own: the general
-     * categories and the binary properties.
+     * categories, their deprecated names and the binary properties.
      */
     private static final Map<String, String> LONGFORM_CHARACTER_PROPERTIES;
     
@@ -150,16 +150,16 @@ public class RegularExpressions {
         GENERAL_CATEGORIES.put("Surrogate", "Cs");
         GENERAL_CATEGORIES.put("Unassigned", "Cn");
         GENERAL_CATEGORIES.put("digit", "Nd");
-        // Deprecated: not ECMA-262 names, kept so that schemas that already use them
-        // still load. Use Nonspacing_Mark, Spacing_Mark and Decimal_Number instead.
-        GENERAL_CATEGORIES.put("Non_Spacing_Mark", "Mn");
-        GENERAL_CATEGORIES.put("Spacing_Combining_Mark", "Mc");
-        GENERAL_CATEGORIES.put("Decimal_Digit_Number", "Nd");
         GENERAL_CATEGORIES.put("Combining_Mark", "M");
         GENERAL_CATEGORIES.put("punct", "P");
         GENERAL_CATEGORIES.put("cntrl", "Cc");
 
         LONGFORM_CHARACTER_PROPERTIES = new HashMap<>(GENERAL_CATEGORIES);
+        // Deprecated: not ECMA-262 names, kept so that schemas that already use them
+        // still load. Use Nonspacing_Mark, Spacing_Mark and Decimal_Number instead.
+        LONGFORM_CHARACTER_PROPERTIES.put("Non_Spacing_Mark", "Mn");
+        LONGFORM_CHARACTER_PROPERTIES.put("Spacing_Combining_Mark", "Mc");
+        LONGFORM_CHARACTER_PROPERTIES.put("Decimal_Digit_Number", "Nd");
         // Binary properties use the Is prefix in the JDK. Alpha must be replaced
         // too, as in the JDK it is the POSIX class that only matches [a-zA-Z].
         LONGFORM_CHARACTER_PROPERTIES.put("Alphabetic", "IsAlphabetic");
