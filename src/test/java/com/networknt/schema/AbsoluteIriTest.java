@@ -18,6 +18,8 @@ package com.networknt.schema;
 import static org.junit.jupiter.api.Assertions.*;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class AbsoluteIriTest {
 
@@ -55,6 +57,38 @@ class AbsoluteIriTest {
     void relativeColonAnchor() {
         AbsoluteIri iri = new AbsoluteIri("http://www.example.org/foo/bar.json");
         assertEquals("http://www.example.org/foo/test.json#foo:bar", iri.resolve("test.json#foo:bar").toString());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "main.json, child.json, child.json",
+        "/main.json, child.json, /child.json",
+        "dir/main.json, ../child.json, child.json",
+        "https://b.com/x.json?file=/a/x, y.json, https://b.com/y.json",
+        "https://b.com?v=1, y.json, https://b.com/y.json",
+        "https://b.com/d/x.json, y.json?p=a/../b, https://b.com/d/y.json?p=a/../b",
+        "https://b.com/d/e/main.json, ., https://b.com/d/e/",
+        "https://b.com/d/e/main.json, .., https://b.com/d/",
+        "https://b.com/d/x.json#/a/b, y.json#/a/../b, https://b.com/d/y.json#/a/../b",
+        "https://b.com/d/x.json?v=1, ?q=a/../b, https://b.com/d/x.json?q=a/../b",
+        "https://b.com/d/x.json?v=1#old, #new, https://b.com/d/x.json?v=1#new",
+        "https://b.com/d/x.json, sub/.?q=a/b, https://b.com/d/sub/?q=a/b",
+        "https://b.com/d/x.json, sub/.., https://b.com/d/",
+        "https://b.com/d/x.json?v=1#old, '', https://b.com/d/x.json?v=1",
+        "https://b.com/d/x.json, sub//child.json, https://b.com/d/sub//child.json",
+        "urn:example:main, child, urn:example:child",
+        "file:///main.json, ../child.json, file:///child.json",
+        "classpath:dir/main.json, ../child.json, classpath:child.json"
+    })
+    void resolveRelativeReference(String base, String reference, String expected) {
+        assertEquals(expected, AbsoluteIri.resolve(base, reference));
+    }
+
+    @Test
+    void resolveChildAgainstDirectoryId() {
+        AbsoluteIri base = AbsoluteIri.of("https://b.com/d/e/main.json");
+        assertEquals("https://b.com/d/e/child.json", base.resolve(".").resolve("child.json").toString());
+        assertEquals("https://b.com/d/child.json", base.resolve("..").resolve("child.json").toString());
     }
 
     @Test
