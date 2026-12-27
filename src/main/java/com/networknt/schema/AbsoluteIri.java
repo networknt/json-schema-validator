@@ -101,53 +101,77 @@ public class AbsoluteIri {
      * @return the new absolute IRI
      */
     public static String resolve(String parent, String iri) {
-        if (schemeEnd(iri) >= 0) {
-            // IRI is absolute
+        if (parent == null || schemeEnd(iri) >= 0) {
             return iri;
-        } else {
-            // IRI is relative to this
-            if (parent == null) {
-                return iri;
-            }
-            if (iri.startsWith("//")) {
-                // IRI is a network-path reference, relative to this scheme
-                String scheme = getScheme(parent);
-                return scheme.isEmpty() ? iri : scheme + ":" + iri;
-            } else if (iri.startsWith("/")) {
-                // IRI is relative to this root
-                return getSchemeAuthority(parent) + iri;
-            } else {
-                // IRI is relative to this path
-                String base = parent;
-                int authorityStart = getAuthorityStart(parent);
-                // Protect both slashes of "//", but allow the path to start
-                // immediately after them when the authority is empty.
-                int boundary = authorityStart >= 0 ? authorityStart - 1 : Math.max(0, schemeEnd(parent));
-                base = parent(base, boundary);
+        }
+        if (iri.startsWith("//")) {
+            String scheme = getScheme(parent);
+            return scheme.isEmpty() ? iri : scheme + ":" + iri;
+        }
+        if (iri.startsWith("/")) {
+            return getSchemeAuthority(parent) + iri;
+        }
 
-                String[] iriParts = Strings.split(iri, '/');
-                for (int x = 0; x < iriParts.length; x++) {
-                    if ("..".equals(iriParts[x])) {
-                        base = parent(base, boundary);
-                    } else if (".".equals(iriParts[x])) {
-                        // skip
-                    } else {
-                        if (base.endsWith(":")) {
-                            if (parent.length() > base.length() && parent.charAt(base.length()) == '/') {
-                                base = base + "/" + iriParts[x];
-                            } else {
-                                base = base + iriParts[x];
-                            }
-                        } else {
-                            base = base + "/" + iriParts[x];
-                        }
-                    }
-                }
-                return base;
+        // An empty path inherits the base path and, unless replaced, its query.
+        if (iri.isEmpty() || iri.startsWith("#")) {
+            int fragment = parent.indexOf('#');
+            return (fragment < 0 ? parent : parent.substring(0, fragment)) + iri;
+        }
+        String base = parent.substring(0, pathEnd(parent));
+        if (iri.startsWith("?")) {
+            return base + iri;
+        }
+        int end = pathEnd(iri);
+        return resolveRelativePath(base, iri.substring(0, end)) + iri.substring(end);
+    }
+
+    private static int pathEnd(String iri) {
+        for (int i = 0; i < iri.length(); i++) {
+            char ch = iri.charAt(i);
+            if (ch == '?' || ch == '#') {
+                return i;
             }
         }
+        return iri.length();
     }
-    
+
+    private static String resolveRelativePath(String base, String path) {
+        int authority = getAuthorityStart(base);
+        int start = authority >= 0 ? firstDelimiter(base, authority) : schemeEnd(base) + 1;
+        if (authority >= 0 && start == base.length()) {
+            base += "/";
+        }
+
+        // Keep the directory separator in the result, including after a final "." or "..".
+        int root = base.startsWith("/", start) ? start + 1 : start;
+        int slash = base.lastIndexOf('/');
+        String directory;
+        if (slash < 0 && start > 0) {
+            // Preserve the namespace of opaque bases such as urn:example:main.
+            directory = parent(base, start - 1);
+            root = directory.length();
+        } else {
+            directory = base.substring(0, slash + 1);
+        }
+        StringBuilder result = new StringBuilder(directory);
+        String[] segments = Strings.split(path, '/');
+        for (int i = 0; i < segments.length; i++) {
+            String segment = segments[i];
+            if ("..".equals(segment)) {
+                if (result.length() > root) {
+                    int previous = result.lastIndexOf("/", result.length() - 2);
+                    result.setLength(Math.max(root, previous + 1));
+                }
+            } else if (!".".equals(segment)) {
+                result.append(segment);
+                if (i < segments.length - 1) {
+                    result.append('/');
+                }
+            }
+        }
+        return result.toString();
+    }
+
     /**
      * Returns the index of the authority, after "://" or a leading "//".
      *

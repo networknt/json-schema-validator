@@ -29,6 +29,17 @@ import org.junit.jupiter.api.Test;
  */
 class RefValidatorTest {
     @Test
+    void resolveChildAgainstRootRelativeId() {
+        String mainSchema = "{\"$id\":\"/main.json\",\"$ref\":\"child.json\"}";
+        SchemaRegistry registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
+                builder -> builder.resourceLoaders(loaders -> loaders.resources(
+                        Collections.singletonMap("/child.json", "{\"type\":\"integer\"}"))));
+        Schema schema = registry.getSchema(mainSchema);
+        assertTrue(schema.validate("1", InputFormat.JSON).isEmpty());
+        assertEquals(1, schema.validate("\"string\"", InputFormat.JSON).size());
+    }
+
+    @Test
     void resolveSamePathDotSlash() {
         String mainSchema = "{\r\n"
                 + "  \"$id\": \"https://www.example.com/schema/test.json\",\r\n"
