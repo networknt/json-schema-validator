@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -49,6 +50,17 @@ class EmailFormatTest {
         Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema(schemaData);
         return schema.validate(inputData, InputFormat.JSON,
                 executionContext -> executionContext.executionConfig(executionConfig -> executionConfig.formatAssertionsEnabled(true)));
+    }
+
+    @Test
+    @Timeout(5)
+    void repeatedSeparatorsWithInvalidDomainShouldFailPromptly() {
+        assertFalse(validateEmail("@".repeat(80000) + " ").isEmpty());
+    }
+
+    @Test
+    void quotedLocalPartMayContainAtSign() {
+        assertTrue(validateEmail("\"a@b\"@example.com").isEmpty());
     }
 
     /** Sanity check that the test harness accepts a plainly valid email. */
