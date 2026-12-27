@@ -9,6 +9,7 @@ class JDKRegularExpression implements RegularExpression {
     private final Pattern pattern;
 
     JDKRegularExpression(String regex) {
+        RegularExpressions.checkHexRangeSyntax(regex);
         this.pattern = Pattern.compile(RegularExpressions
                 .replaceLongformCharacterProperties(RegularExpressions.replaceDollarAnchors(regex)));
     }

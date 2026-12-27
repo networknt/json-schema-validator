@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
@@ -56,6 +57,10 @@ public class RegularExpressionsTest {
 
     enum CharacterClassInput {
         LETTER("abc\\p{Letter}abc", "abc\\p{L}abc"),
+        GENERAL_CATEGORY_SHORT_NAME("abc\\p{gc=Letter}abc", "abc\\p{gc=L}abc"),
+        GENERAL_CATEGORY_LONG_NAME("abc\\p{General_Category=Letter}abc", "abc\\p{General_Category=L}abc"),
+        GENERAL_CATEGORY_SHORT_VALUE("abc\\p{gc=L}abc", "abc\\p{gc=L}abc"),
+        OTHER_PROPERTY_NAME("abc\\p{Script=Letter}abc", "abc\\p{Script=Letter}abc"),
         NO_BRACE("abc\\p{Letterabc", "abc\\p{Letterabc"),
         NEGATED("abc\\P{Letter}abc", "abc\\P{L}abc"),
         IN_CHARACTER_CLASS("[\\p{Letter}\\d]", "[\\p{L}\\d]"),
@@ -78,5 +83,47 @@ public class RegularExpressionsTest {
     void characterClass(CharacterClassInput input) {
         String result = RegularExpressions.replaceCharacterProperties(input.regex, CHARACTER_CLASSES);
         assertEquals(input.result, result);
+    }
+
+    @Test
+    void preservesLiteralAndUnsupportedProperties() {
+        String regex = "\\Q\\p{Hex}\\E\\\\p{Hex_Digit}\\p{Script_Extensions=Greek}\\p{scx=Greek}";
+        assertEquals(regex, RegularExpressions.replaceLongformCharacterProperties(regex));
+    }
+
+    @Test
+    void customReplacementsControlHex() {
+        assertEquals("\\P{XDigit}", RegularExpressions.replaceCharacterProperties("\\P{Hex}", Map.of("Hex", "XDigit")));
+    }
+
+    enum GeneralCategoryValueInput {
+        HEX("\\p{gc=Hex}"),
+        EMOJI("\\p{General_Category=Emoji}"),
+        ANY("\\p{gc=Any}"),
+        ANY_LONG_NAME("\\p{General_Category=Any}"),
+        ALPHA("\\p{gc=Alpha}"),
+        ALPHA_LONG_NAME("\\p{General_Category=Alpha}"),
+        NEGATED_ANY("\\P{gc=Any}"),
+        DEPRECATED_NON_SPACING_MARK("\\p{gc=Non_Spacing_Mark}"),
+        DEPRECATED_SPACING_COMBINING_MARK("\\p{gc=Spacing_Combining_Mark}"),
+        DEPRECATED_DECIMAL_DIGIT_NUMBER("\\p{gc=Decimal_Digit_Number}"),
+        DEPRECATED_DECIMAL_DIGIT_NUMBER_LONG_NAME("\\p{General_Category=Decimal_Digit_Number}"),
+        ;
+
+        String regex;
+
+        GeneralCategoryValueInput(String regex) {
+            this.regex = regex;
+        }
+    }
+
+    /**
+     * Binary properties and the deprecated names are not values of General_Category,
+     * so they are left unchanged.
+     */
+    @ParameterizedTest
+    @EnumSource(GeneralCategoryValueInput.class)
+    void otherNameIsNotReplacedAsGeneralCategory(GeneralCategoryValueInput input) {
+        assertEquals(input.regex, RegularExpressions.replaceLongformCharacterProperties(input.regex));
     }
 }

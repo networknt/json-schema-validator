@@ -298,8 +298,8 @@ public class ExecutionConfig {
      * true, the keyword reports an error unless its value is the boolean false. A
      * property whose keyword the policy asserts for (any value but the boolean false)
      * is also exempt from required, whether or not the dialect defines the keyword,
-     * although only a declaration directly on the property schema is seen, not one
-     * reached through $ref or allOf.
+     * and the active dialect also determines which restrictions apply through
+     * {@code $ref} and {@code allOf}.
      */
     public static abstract class BuilderSupport<T> {
         protected Locale locale = Locale.ROOT;

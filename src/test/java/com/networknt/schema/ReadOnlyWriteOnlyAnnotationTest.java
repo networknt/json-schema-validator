@@ -19,6 +19,7 @@ package com.networknt.schema;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -164,6 +165,40 @@ class ReadOnlyWriteOnlyAnnotationTest {
             assertEquals(Boolean.TRUE, unit.getDroppedAnnotations().get(keyword));
             assertTrue(unit.getAnnotations() == null || !unit.getAnnotations().containsKey(keyword));
         }
+    }
+
+    @Test
+    void failFastDropsEnclosingAnnotations() {
+        Schema schema = schema(SpecificationVersion.DRAFT_2020_12,
+                "{\"readOnly\":true,\"allOf\":[{\"minLength\":5}]}");
+        for (OutputFormat<OutputUnit> format : List.of(OutputFormat.HIERARCHICAL, OutputFormat.LIST)) {
+            OutputUnit output = schema.validate("\"x\"", InputFormat.JSON, format, context ->
+                    context.executionConfig(builder -> {
+                        AnnotationCapture.collectEverything(builder);
+                        builder.failFast(true);
+                    }));
+            assertFalse(output.isValid(), format.toString());
+            OutputUnit root = unitAt(output, "", "");
+            assertFalse(root.isValid());
+            assertEquals(Boolean.TRUE, root.getDroppedAnnotations().get(READ_ONLY));
+            assertTrue(unitAt(output, "/allOf/0", "").getErrors().containsKey("minLength"));
+        }
+    }
+
+    @Test
+    void failFastWalkDropsEnclosingAnnotationsBeforeRethrowing() {
+        Schema schema = schema(SpecificationVersion.DRAFT_2020_12,
+                "{\"writeOnly\":true,\"allOf\":[{\"minLength\":5}]}");
+        ExecutionContext context = schema.createExecutionContext();
+        context.executionConfig(builder -> {
+            AnnotationCapture.collectEverything(builder);
+            builder.failFast(true);
+        });
+        assertThrows(FailFastAssertionException.class,
+                () -> schema.walk(context, "\"x\"", InputFormat.JSON, OutputFormat.LIST, true));
+        Annotation annotation = context.getAnnotations().asMap().get(ROOT).get(0);
+        assertEquals(WRITE_ONLY, annotation.getKeyword());
+        assertFalse(annotation.isValid());
     }
 
     /**
@@ -356,22 +391,16 @@ class ReadOnlyWriteOnlyAnnotationTest {
         assertEquals(0, validateRequired("{\"writeOnly\":true}", e -> e.writeOnly(true)).size());
     }
 
-    /**
-     * The exemption is decided from the keyword declared directly on the property
-     * schema, so a readOnly reached through $ref or allOf is not resolved into it.
-     * Such a property is still required and still reports the policy error; this
-     * pins the limit the CHANGELOG describes rather than leaving it implicit.
-     */
     @Test
-    void requiredOnlySeesAReadOnlyDeclaredOnThePropertySchema() {
+    void requiredFollowsReadOnlyThroughReferencesAndAllOf() {
         String refSchema = "{\"type\":\"object\",\"required\":[\"a\"],"
                 + "\"properties\":{\"a\":{\"$ref\":\"#/$defs/R\"}},"
                 + "\"$defs\":{\"R\":{\"readOnly\":true}}}";
-        assertEquals(1, validateSchema(refSchema, "{}", e -> e.readOnly(true)).size());
+        assertEquals(0, validateSchema(refSchema, "{}", e -> e.readOnly(true)).size());
 
         String allOfSchema = "{\"type\":\"object\",\"required\":[\"a\"],"
                 + "\"properties\":{\"a\":{\"allOf\":[{\"readOnly\":true}]}}}";
-        assertEquals(1, validateSchema(allOfSchema, "{}", e -> e.readOnly(true)).size());
+        assertEquals(0, validateSchema(allOfSchema, "{}", e -> e.readOnly(true)).size());
     }
 
     /**
@@ -715,4 +744,3 @@ class ReadOnlyWriteOnlyAnnotationTest {
         }
     }
 }
-

@@ -64,7 +64,8 @@ public class RequiredValidator extends BaseKeywordValidator implements KeywordVa
             JsonNode propertyNode = node.get(fieldName);
 
             if (propertyNode == null) {
-                if (isExemptedByPolicy(executionContext, fieldName)) {
+                if (isExemptedByPolicy(executionContext, fieldName)
+                        || RequiredPropertyPolicy.excludes(executionContext, parentSchema, fieldName)) {
                     continue;
                 }
                 /**
