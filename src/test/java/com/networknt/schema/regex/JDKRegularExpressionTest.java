@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
 import org.junit.jupiter.api.Test;
@@ -150,6 +151,15 @@ class JDKRegularExpressionTest {
         ASCII_HEX_DIGIT_REJECTS_FULLWIDTH("^\\p{ASCII_Hex_Digit}$", "\uFF21", false),
         ASCII_HEX_DIGIT_REJECTS_G("^\\p{ASCII_Hex_Digit}$", "g", false),
         AHEX("^\\p{AHex}+$", "beef", true),
+        HEX_DIGIT("^\\p{Hex_Digit}+$", "09AFaf\uFF10\uFF19\uFF21\uFF26\uFF41\uFF46", true),
+        HEX_ALIAS("^\\p{Hex}$", "\uFF21", true),
+        HEX_REJECTS_OTHER_DIGITS("^\\p{Hex_Digit}$", "\u0661", false),
+        HEX_REJECTS_FULLWIDTH_G("^\\p{Hex}$", "\uFF27", false),
+        NEGATED_HEX("^\\P{Hex}+$", "G\u0661", true),
+        HEX_IN_CLASS("^[x\\p{Hex}]+$", "x\uFF10", true),
+        NEGATED_HEX_IN_CLASS("^[\\P{Hex_Digit}]$", "A", false),
+        HEX_IN_NEGATED_CLASS("^[^\\p{Hex_Digit}]$", "\uFF46", false),
+        NEGATED_HEX_IN_NEGATED_CLASS("^[^\\P{Hex}]$", "\uFF26", true),
         WHITE_SPACE("^\\p{White_Space}+$", " \u00A0\u2003", true),
         WHITE_SPACE_REJECTS_LETTER("^\\p{White_Space}+$", " a", false),
         SPACE("^\\p{space}+$", "\u00A0", true),
@@ -187,6 +197,20 @@ class JDKRegularExpressionTest {
         } else {
             assertFalse(regex.matches(input.input));
         }
+    }
+
+    @Test
+    void emojiFollowsJdkSupport() {
+        try {
+            Pattern.compile("\\p{IsEmoji}");
+        } catch (PatternSyntaxException unsupported) {
+            assertThrows(PatternSyntaxException.class, () -> new JDKRegularExpression("\\p{Emoji}"));
+            return;
+        }
+        RegularExpression emoji = new JDKRegularExpression("^\\p{Emoji}$");
+        assertTrue(emoji.matches("\uD83D\uDE00"));
+        assertFalse(emoji.matches("A"));
+        assertFalse(new JDKRegularExpression("^[\\P{Emoji}]$").matches("\uD83D\uDE00"));
     }
 
     @Test

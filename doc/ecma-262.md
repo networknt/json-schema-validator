@@ -41,6 +41,17 @@ The `JDK` implementation is the default and uses `java.util.regex` with the `fin
 
 As the implementations are used when validating regular expressions, using `format` `regex`, one consideration is how the regular expression is used. For instance if the system that consumes the input is implemented in Javascript then the `GraalJS` implementation will ensure that this regular expression will work. If the system that consumes the input is implemented in Java then the `JDK` implementation may be better.
 
+### Unicode properties in the JDK engine
+
+For `pattern` and `patternProperties`, the default engine translates these ECMA-262 properties before compiling a regular expression.
+
+- `\p{Hex_Digit}` and `\p{Hex}` match the 22 ASCII hexadecimal characters and their 22 fullwidth equivalents. For ASCII only, use `\p{ASCII_Hex_Digit}` or `[0-9A-Fa-f]`.
+- `\p{Emoji}` works when the runtime supports `\p{IsEmoji}` (for example, JDK 25). On JDK 17 the pattern fails to compile.
+
+Both translations also apply to negated properties (`\P{...}`) and inside character classes.
+
+The JDK engine does not support `\p{Script_Extensions=Greek}` or its alias `\p{scx=Greek}`. These patterns fail to compile. The library leaves them unchanged because `\p{Script=Greek}` tests only the primary script and can match a different set of characters.
+
 ## Configuration of implementation
 
 The following test case shows how to pass a config object to use the `GraalJS` factory.

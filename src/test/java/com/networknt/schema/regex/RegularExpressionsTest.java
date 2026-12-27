@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
@@ -84,7 +85,20 @@ public class RegularExpressionsTest {
         assertEquals(input.result, result);
     }
 
+    @Test
+    void preservesLiteralAndUnsupportedProperties() {
+        String regex = "\\Q\\p{Hex}\\E\\\\p{Hex_Digit}\\p{Script_Extensions=Greek}\\p{scx=Greek}";
+        assertEquals(regex, RegularExpressions.replaceLongformCharacterProperties(regex));
+    }
+
+    @Test
+    void customReplacementsControlHex() {
+        assertEquals("\\P{XDigit}", RegularExpressions.replaceCharacterProperties("\\P{Hex}", Map.of("Hex", "XDigit")));
+    }
+
     enum GeneralCategoryValueInput {
+        HEX("\\p{gc=Hex}"),
+        EMOJI("\\p{General_Category=Emoji}"),
         ANY("\\p{gc=Any}"),
         ANY_LONG_NAME("\\p{General_Category=Any}"),
         ALPHA("\\p{gc=Alpha}"),
