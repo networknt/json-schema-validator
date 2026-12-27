@@ -40,7 +40,6 @@ import com.networknt.schema.path.PathType;
 import com.networknt.schema.resource.ClasspathResourceLoader;
 import com.networknt.schema.resource.InputStreamSource;
 import com.networknt.schema.resource.ResourceLoader;
-import com.networknt.schema.annotation.Annotation;
 import com.networknt.schema.keyword.KeywordType;
 import com.networknt.schema.utils.JsonNodes;
 
@@ -630,6 +629,8 @@ public class Schema implements Validator {
         if (this.unevaluatedItemsPresent) {
             executionContext.unevaluatedItemsPresent = this.unevaluatedItemsPresent;
         }
+        int annotationMark = executionContext.annotationMark();
+        boolean valid = false;
         try {
             int currentErrors = executionContext.getErrors().size();
             // Indexed loop: a for-each over the unmodifiable validators list allocates two
@@ -648,31 +649,16 @@ public class Schema implements Validator {
                     executionContext.evaluationSchemaPath.removeLast();
                 }
             }
-            if (executionContext.getErrors().size() > currentErrors) {
-                dropAnnotations(executionContext, instanceLocation);
-            }
+            valid = executionContext.getErrors().size() == currentErrors;
         } catch (RuntimeException | java.lang.Error failure) {
             executionContext.preserveEvaluationAbort(failure);
-            if (failure instanceof FailFastAssertionException) {
-                dropAnnotations(executionContext, instanceLocation);
-            }
             throw failure;
         } finally {
             executionContext.evaluationSchema.removeLast();
+            executionContext.finishAnnotations(annotationMark, valid);
             executionContext.unevaluatedPropertiesPresent = unevaluatedPropertiesPresent;
             executionContext.unevaluatedItemsPresent = unevaluatedItemsPresent;
             executionContext.exitEvaluation();
-        }
-    }
-
-    private static void dropAnnotations(ExecutionContext context, NodePath instanceLocation) {
-        List<Annotation> annotations = context.getAnnotations().asMap().get(instanceLocation);
-        if (annotations != null) {
-            for (Annotation annotation : annotations) {
-                if (annotation.getEvaluationPath().startsWith(context.getEvaluationPath())) {
-                    annotation.setValid(false);
-                }
-            }
         }
     }
 
@@ -1602,6 +1588,8 @@ public class Schema implements Validator {
         if (this.unevaluatedItemsPresent) {
             executionContext.unevaluatedItemsPresent = this.unevaluatedItemsPresent;
         }
+        int annotationMark = executionContext.annotationMark();
+        boolean valid = false;
         try {
             List<Error> keywordErrors = executionContext.getErrors();
             int currentErrors = keywordErrors.size();
@@ -1642,17 +1630,13 @@ public class Schema implements Validator {
                     }
                 }
             }
-            if (keywordErrors.size() > currentErrors) {
-                dropAnnotations(executionContext, instanceLocation);
-            }
+            valid = !shouldValidateSchema || executionContext.getErrors().size() == currentErrors;
         } catch (RuntimeException | java.lang.Error failure) {
             executionContext.preserveEvaluationAbort(failure);
-            if (failure instanceof FailFastAssertionException) {
-                dropAnnotations(executionContext, instanceLocation);
-            }
             throw failure;
         } finally {
             executionContext.evaluationSchema.removeLast();
+            executionContext.finishAnnotations(annotationMark, valid);
             executionContext.unevaluatedPropertiesPresent = unevaluatedPropertiesPresent;
             executionContext.unevaluatedItemsPresent = unevaluatedItemsPresent;
             executionContext.exitEvaluation();
