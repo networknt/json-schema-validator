@@ -53,20 +53,8 @@ public class RequiredValidator extends BaseKeywordValidator implements KeywordVa
         for (String fieldName : fieldNames) {
             JsonNode propertyNode = node.get(fieldName);
 
-            if (propertyNode == null) {
-                Boolean readOnly = executionContext.getExecutionConfig().getReadOnly();
-                Boolean writeOnly = executionContext.getExecutionConfig().getWriteOnly();
-                if (Boolean.TRUE.equals(readOnly)) {
-                    JsonNode readOnlyNode = getFieldKeyword(fieldName, "readOnly");
-                    if (readOnlyNode != null && readOnlyNode.booleanValue()) {
-                        continue;
-                    }
-                } else if(Boolean.TRUE.equals(writeOnly)) {
-                    JsonNode writeOnlyNode = getFieldKeyword(fieldName, "writeOnly");
-                    if (writeOnlyNode != null && writeOnlyNode.booleanValue()) {
-                        continue;
-                    }
-                }
+            if (propertyNode == null && !directlyExcluded(executionContext, fieldName)
+                    && !RequiredPropertyPolicy.excludes(executionContext, parentSchema, fieldName)) {
                 /**
                  * Note that for the required validation the instanceLocation does not contain the missing property
                  * <p>
@@ -77,6 +65,18 @@ public class RequiredValidator extends BaseKeywordValidator implements KeywordVa
                         .arguments(fieldName).build());
             }
         }
+    }
+
+    // Preserve the original required exemption even when the dialect does not compile
+    // the keyword (Draft 4/6) or ignores it next to a reference (Draft 7/OpenAPI 3.0).
+    private boolean directlyExcluded(ExecutionContext context, String fieldName) {
+        return (Boolean.TRUE.equals(context.getExecutionConfig().getReadOnly()) && isTrue(fieldName, "readOnly"))
+                || (Boolean.TRUE.equals(context.getExecutionConfig().getWriteOnly()) && isTrue(fieldName, "writeOnly"));
+    }
+
+    private boolean isTrue(String fieldName, String keyword) {
+        JsonNode value = getFieldKeyword(fieldName, keyword);
+        return value != null && value.isBoolean() && value.booleanValue();
     }
 
     protected JsonNode getFieldKeyword(String fieldName, String keyword) {
