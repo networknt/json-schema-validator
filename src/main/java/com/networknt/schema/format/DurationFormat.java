@@ -27,7 +27,8 @@ public class DurationFormat implements Format {
             return true;
         }
 
-        if (duration.endsWith("P") || duration.endsWith("T")) {
+        // Every component in LAX is optional, so reject an empty duration or time part here. Both patterns ignore case.
+        if (duration.endsWith("P") || duration.endsWith("T") || duration.endsWith("p") || duration.endsWith("t")) {
             return false;
         }
 

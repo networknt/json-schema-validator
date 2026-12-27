@@ -57,7 +57,7 @@ class DurationFormatTest {
     @ParameterizedTest
     @ValueSource(strings = { "P", "PT", "P1Y2D", "P1Y2DT1H", "PT1H2S", "P1DT1H2S", "P1D2M", "PT1S2M", "P1Y2W",
             "PT1D", "P1H", "P1YT",
-            "p", "pt", "p1dt", "P1Yt" })
+            "p", "pt", "p1dt", "P1Yt", "P1WT1H", "P1W1D", "P1DT1H1W" })
     void strictRejects(String value) {
         assertEquals(false, valid(value, true), value);
     }
@@ -66,5 +66,17 @@ class DurationFormatTest {
     @ValueSource(strings = { "P1Y2D", "PT1H2S" })
     void laxStillAcceptsSkippedComponents(String value) {
         assertEquals(true, valid(value, false), value);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "P1WT1H", "P1W1D", "-P1Y", "+p1y", "PT1.5S" })
+    void laxAcceptsIso8601Forms(String value) {
+        assertEquals(true, valid(value, false), value);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "P", "PT", "P1YT", "-P", "p", "pt", "p1dt", "P1Yt", "+p", "-p", "-pt" })
+    void laxRejectsEmptyDurationOrTimePart(String value) {
+        assertEquals(false, valid(value, false), value);
     }
 }

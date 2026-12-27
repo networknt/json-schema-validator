@@ -76,13 +76,8 @@ public class UnionTypeValidator extends BaseKeywordValidator implements KeywordV
 
         boolean valid = false;
 
-        // Save flag as nested schema evaluation shouldn't trigger fail fast
-        boolean failFast = executionContext.isFailFast();
-        List<Error> existingErrors = executionContext.getErrors();
-        try {
-            List<Error> test = new ArrayList<>();
-            executionContext.setFailFast(false);
-            executionContext.setErrors(test);
+        List<Error> test = new ArrayList<>();
+        try (FailFastScope ignored = new FailFastScope(executionContext, test)) {
             int schemaIndex = 0;
             for (Validator schema : schemas) {
                 executionContext.evaluationPathAddLast(schemaIndex);
@@ -99,10 +94,6 @@ public class UnionTypeValidator extends BaseKeywordValidator implements KeywordV
                     test.clear();
                 }
             }
-        } finally {
-            // Restore flag
-            executionContext.setFailFast(failFast);
-            executionContext.setErrors(existingErrors);
         }
 
         if (!valid) {

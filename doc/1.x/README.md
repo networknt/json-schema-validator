@@ -11,9 +11,9 @@
 [![codecov.io](https://codecov.io/github/networknt/json-schema-validator/coverage.svg?branch=master)](https://codecov.io/github/networknt/json-schema-validator?branch=master)
 [![Javadocs](http://www.javadoc.io/badge/com.networknt/json-schema-validator.svg)](https://www.javadoc.io/doc/com.networknt/json-schema-validator)
 
-This is a Java implementation of the [JSON Schema Core Draft v4, v6, v7, v2019-09 and v2020-12](https://json-schema.org/specification) specification for JSON schema validation. This implementation supports [Customizing Meta-Schemas, Vocabularies, Keywords and Formats](doc/custom-meta-schema.md).
+This is a Java implementation of the [JSON Schema Core Draft v4, v6, v7, v2019-09 and v2020-12](https://json-schema.org/specification) specification for JSON schema validation. This implementation supports [Customizing Meta-Schemas, Vocabularies, Keywords and Formats](custom-meta-schema.md).
 
-In addition, [OpenAPI](doc/openapi.md) 3 request/response validation is supported with the use of the appropriate meta-schema. For users who want to collect information from a JSON node based on the schema, the [walkers](doc/walkers.md) can help. The JSON parser used is the [Jackson](https://github.com/FasterXML/jackson) parser. As it is a key component in our [light-4j](https://github.com/networknt/light-4j) microservices framework to validate request/response against OpenAPI specification for [light-rest-4j](http://www.networknt.com/style/light-rest-4j/) and RPC schema for [light-hybrid-4j](http://www.networknt.com/style/light-hybrid-4j/) at runtime, performance is the most important aspect in the design.
+In addition, [OpenAPI](openapi.md) 3 request/response validation is supported with the use of the appropriate meta-schema. For users who want to collect information from a JSON node based on the schema, the [walkers](walkers.md) can help. The JSON parser used is the [Jackson](https://github.com/FasterXML/jackson) parser. As it is a key component in our [light-4j](https://github.com/networknt/light-4j) microservices framework to validate request/response against OpenAPI specification for [light-rest-4j](http://www.networknt.com/style/light-rest-4j/) and RPC schema for [light-hybrid-4j](http://www.networknt.com/style/light-hybrid-4j/) at runtime, performance is the most important aspect in the design.
 
 ## JSON Schema Specification compatibility
 
@@ -24,7 +24,7 @@ In addition, [OpenAPI](doc/openapi.md) 3 request/response validation is supporte
 [![Draft 6](https://img.shields.io/endpoint?url=https%3A%2F%2Fbowtie.report%2Fbadges%2Fjava-com.networknt-json-schema-validator%2Fcompliance%2Fdraft6.json)](https://bowtie.report/#/dialects/draft6)
 [![Draft 4](https://img.shields.io/endpoint?url=https%3A%2F%2Fbowtie.report%2Fbadges%2Fjava-com.networknt-json-schema-validator%2Fcompliance%2Fdraft4.json)](https://bowtie.report/#/dialects/draft4)
 
-Information on the compatibility support for each version, including known issues, can be found in the [Compatibility with JSON Schema versions](doc/compatibility.md) document.
+Information on the compatibility support for each version, including known issues, can be found in the [Compatibility with JSON Schema versions](compatibility.md) document.
 
 Since [Draft 2019-09](https://json-schema.org/draft/2019-09/json-schema-validation#rfc.section.7) the `format` keyword only generates annotations by default and does not generate assertions.
 
@@ -34,7 +34,7 @@ This behavior can be overridden to generate assertions by setting the `setFormat
 
 This library can contain breaking changes in `minor` version releases that may require code changes.
 
-Information on notable or breaking changes when upgrading the library can be found in the [Upgrading to new versions](doc/upgrading.md) document.
+Information on notable or breaking changes when upgrading the library can be found in the [Upgrading to new versions](../upgrading.md) document.
 
 The [Releases](https://github.com/networknt/json-schema-validator/releases) page will contain information on the latest versions.
 
@@ -562,35 +562,35 @@ The library assumes that the schemas being loaded are trusted. This security mod
 | Regular Expressions   | The library does not validate if a given regular expression is susceptible to denial of service ([ReDoS](https://owasp.org/www-community/attacks/Regular_expression_Denial_of_Service_-_ReDoS)).                                                     | An `AllowRegularExpressionFactory` can be configured to perform validation on the regular expressions that are allowed.
 | Validation Errors     | The library by default attempts to return all validation errors. The use of applicators such as `allOf` with a large number of schemas may result in a large number of validation errors taking up memory.                                           | Set `failFast` option in `SchemaValidatorsConfig` to immediately return when the first error is encountered. The `OutputFormat.BOOLEAN` or `OutputFormat.FLAG` also can be used.
 
-## [Quick Start](doc/quickstart.md)
+## [Quick Start](quickstart.md)
 
-## [Customizing Schema Retrieval](doc/schema-retrieval.md)
+## [Customizing Schema Retrieval](schema-retrieval.md)
 
-## [Customizing Meta-Schemas, Vocabularies, Keywords and Formats](doc/custom-meta-schema.md)
+## [Customizing Meta-Schemas, Vocabularies, Keywords and Formats](custom-meta-schema.md)
 
-## [OpenAPI Specification](doc/openapi.md)
+## [OpenAPI Specification](openapi.md)
 
-## [Validators](doc/validators.md)
+## [Validators](validators.md)
 
-## [Configuration](doc/config.md)
+## [Configuration](config.md)
 
-## [Specification Version](doc/specversion.md)
+## [Specification Version](specversion.md)
 
-## [YAML Validation](doc/yaml.md)
+## [YAML Validation](yaml.md)
 
-## [Collector Context](doc/collector-context.md)
+## [Collector Context](collector-context.md)
 
-## [JSON Schema Walkers and WalkListeners](doc/walkers.md)
+## [JSON Schema Walkers and WalkListeners](walkers.md)
 
-## [Regular Expressions](doc/ecma-262.md)
+## [Regular Expressions](ecma-262.md)
 
-## [Custom Error Messages](doc/cust-msg.md)
+## [Custom Error Messages](cust-msg.md)
 
-## [Multiple Language](doc/multiple-language.md)
+## [Multiple Language](multiple-language.md)
 
-## [MetaSchema Validation](doc/metaschema-validation.md)
+## [MetaSchema Validation](metaschema-validation.md)
 
-## [Validating RFC 3339 durations](doc/duration.md)
+## [Validating RFC 3339 durations](duration.md)
 
 ## Projects
 

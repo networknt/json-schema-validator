@@ -154,4 +154,26 @@ class PatternPropertiesValidatorTest extends BaseJsonSchemaValidatorTest {
         all.add("valid_string");
         assertTrue(patternProperties.containsAll(all));
     }
+
+    @Test
+    void subschemaWithId() {
+        String schemaData = "{\n"
+                + "  \"$id\": \"https://www.example.org/schema\",\n"
+                + "  \"patternProperties\": {\n"
+                + "    \"^valid_\": {\n"
+                + "      \"$id\": \"value\",\n"
+                + "      \"type\": \"string\"\n"
+                + "    }\n"
+                + "  }\n"
+                + "}";
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema(schemaData);
+        assertTrue(schema.validate("{\"valid_a\": \"a\", \"other\": 1}", InputFormat.JSON).isEmpty());
+
+        List<Error> errors = schema.validate("{\"valid_a\": 1}", InputFormat.JSON);
+        assertEquals(1, errors.size());
+        Error error = errors.get(0);
+        assertEquals("/patternProperties/^valid_/type", error.getEvaluationPath().toString());
+        assertEquals("https://www.example.org/value#/type", error.getSchemaLocation().toString());
+        assertEquals("/valid_a", error.getInstanceLocation().toString());
+    }
 }
