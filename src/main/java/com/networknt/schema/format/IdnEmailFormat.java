@@ -138,12 +138,10 @@ public class IdnEmailFormat implements Format {
                 String ascii;
                 try {
                     ascii = IDN.toASCII(label);
-                } catch (IllegalArgumentException unsupportedLabel) {
-                    // The configured validator may support labels outside the JDK's repertoire.
-                    continue;
                 } catch (RuntimeException conversionFailure) {
-                    // Name preparation can expand even a short label beyond the JDK's input limit.
-                    return false;
+                    // JDKs may throw either IllegalArgumentException or a plain RuntimeException.
+                    // Keep the custom validator's verdict and check the remaining labels.
+                    continue;
                 }
                 if (RFC5892.startsWithCombiningMark(ascii)) {
                     return false;
