@@ -6,9 +6,16 @@ This format is based on [Keep a Changelog](http://keepachangelog.com/).
 This project does not adhere to [Semantic Versioning](https://semver.org/) and minor version changes can have incompatible API changes. These incompatible API changes will largely affect those who have custom validator or walker implementations. Those who just use the library to validate using the standard JSON Schema Draft specifications may not need changes.
 ## [Unreleased]
 
+### Added
+
+- `ExecutionContext.withIsolatedAnnotations(Runnable)` lets validators evaluate a synthetic instance with a temporary annotation store. The caller's annotations are restored even if the evaluation throws.
+
 ### Fixed
 
 - With an integer bound and `"type": "integer"`, or a `type` array that lists `integer`, `maximum`, `minimum`, `exclusiveMaximum` and `exclusiveMinimum` now compare a fractional number exactly instead of truncating it. With `["integer", "number"]`, `5.5` no longer passes `"maximum": 5`; with `"type": "integer"` it now reports `maximum` in addition to `type`. A floating-point value outside the `long` range, such as `1e20`, gets a normal result instead of throwing `JsonNodeException`.
+- Preserve parent-relative schema paths when `../` follows leading `./` segments or climbs above the starting directory, as in `file:a/../../schemas/main.json`.
+- Apply `propertyDependencies` only to string-valued properties, avoiding coercion and exceptions for other JSON types.
+- Do not collect property-name annotations at the corresponding property value location.
 
 ## 3.1.0- 2026-12-28
 
