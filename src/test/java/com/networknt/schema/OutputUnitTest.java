@@ -22,9 +22,11 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -365,6 +367,44 @@ class OutputUnitTest {
         OutputUnit details = outputUnit.getDetails().get(0);
         Object assertion = details.getErrors().get("type");
         assertInstanceOf(Error.class, assertion);
+    }
+
+    @Test
+    void assertionMapperKeepsEveryErrorInOrder() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{\"required\": [\"a\", \"b\"]}");
+        OutputUnit list = schema.validate("{}", InputFormat.JSON, new OutputFormat.List(a -> a));
+        OutputUnit hierarchical = schema.validate("{}", InputFormat.JSON, new OutputFormat.Hierarchical(a -> a));
+
+        assertRequiredErrors(list.getDetails().get(0));
+        assertRequiredErrors(hierarchical);
+    }
+
+    private static void assertRequiredErrors(OutputUnit unit) {
+        List<?> assertions = assertInstanceOf(List.class, unit.getErrors().get("required"));
+        assertEquals(2, assertions.size());
+        assertEquals("a", assertInstanceOf(Error.class, assertions.get(0)).getProperty());
+        assertEquals("b", assertInstanceOf(Error.class, assertions.get(1)).getProperty());
+    }
+
+    @Test
+    void assertionMapperKeepsListsAsSeparateValues() {
+        assertMappedErrors(error -> List.of(error.getProperty()), List.of(List.of("a"), List.of("b"), List.of("c")));
+    }
+
+    @Test
+    void assertionMapperKeepsNullValuesInOrder() {
+        assertMappedErrors(error -> "b".equals(error.getProperty()) ? "b" : null, Arrays.asList(null, "b", null));
+    }
+
+    private static void assertMappedErrors(Function<Error, Object> mapper, List<?> expected) {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{\"required\": [\"a\", \"b\", \"c\"]}");
+        OutputUnit list = schema.validate("{}", InputFormat.JSON, new OutputFormat.List(mapper));
+        OutputUnit hierarchical = schema.validate("{}", InputFormat.JSON, new OutputFormat.Hierarchical(mapper));
+
+        assertEquals(expected, list.getDetails().get(0).getErrors().get("required"));
+        assertEquals(expected, hierarchical.getErrors().get("required"));
     }
 
     @Test
