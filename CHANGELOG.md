@@ -45,6 +45,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- `propertyDependencies` now matches only JSON strings. Numbers, booleans, nulls, arrays and objects no longer trigger dependencies through string coercion. [#1505](https://github.com/networknt/json-schema-validator/pull/1505)
 - `propertyNames` no longer reports annotations from a property name at the corresponding property value location. [#1504](https://github.com/networknt/json-schema-validator/pull/1504)
 - When several errors share a keyword, the `LIST` and `HIERARCHICAL` output formats now keep each custom error mapper result as a separate value in error order. The first result is no longer converted to a string. Lists stay intact, and `null` values keep their positions, even when the first result is `null`.
 - The `duration` format error message now asks for a valid duration in both strict and lax modes. It no longer describes every rejected value as invalid ISO 8601. Validation rules and the `format.duration` message key are unchanged. [#1458](https://github.com/networknt/json-schema-validator/issues/1458)

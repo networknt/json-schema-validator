@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.networknt.schema.Error;
 import com.networknt.schema.InputFormat;
@@ -80,6 +82,24 @@ public class PropertyDependenciesValidatorTest {
                 .getErrors();
         assertEquals(1, errors.size());
         assertEquals("required", errors.get(0).getKeyword());
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {
+            "2|true", "true|true", "false|true", "null|true",
+            "[]|true", "{}|true", "1.5|true",
+            "\"2\"|false", "\"true\"|false", "\"false\"|false", "\"null\"|false",
+            "\"1.5\"|false", "\"\"|false", "\"unmatched\"|true"
+    }, delimiter = '|')
+    void matchesOnlyStringPropertyValues(String value, boolean expected) {
+        Dialect dialect = Dialect.builder(Dialects.getDraft202012()).keyword(KeywordType.PROPERTY_DEPENDENCIES).build();
+        Schema schema = SchemaRegistry.withDialect(dialect).getSchema(
+                "{\"propertyDependencies\":{\"foo\":{\"2\":false,\"true\":false,\"false\":false,"
+                        + "\"null\":false,\"1.5\":false,\"\":false}}}");
+        String input = "{\"foo\":" + value + "}";
+        assertEquals(expected, schema.validate(input, InputFormat.JSON).isEmpty());
+        assertEquals(expected, schema.walk(input, InputFormat.JSON, true).getErrors().isEmpty());
+        assertTrue(schema.walk(input, InputFormat.JSON, false).getErrors().isEmpty());
     }
 
 }
