@@ -15,7 +15,6 @@
  */
 package com.networknt.schema.format;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -317,6 +316,7 @@ class IdnEmailFormatTest {
         // U+FDFA expands to 18 characters during JDK name preparation.
         String expanding = "user@" + String.join("", Collections.nCopies(128, "\ufdfa")) + ".com";
         assertFalse(new IdnEmailFormat(EmailValidator.getInstance(true, true)).matches(null, expanding));
-        assertDoesNotThrow(() -> custom.matches(null, expanding));
+        assertTrue(custom.matches(null, expanding));
+        assertFalse(custom.matches(null, expanding + ".\u0300a"));
     }
 }
