@@ -6,9 +6,21 @@ This format is based on [Keep a Changelog](http://keepachangelog.com/).
 This project does not adhere to [Semantic Versioning](https://semver.org/) and minor version changes can have incompatible API changes. These incompatible API changes will largely affect those who have custom validator or walker implementations. Those who just use the library to validate using the standard JSON Schema Draft specifications may not need changes.
 ## [Unreleased]
 
+### Added
+
+- `ExecutionContext.withIsolatedAnnotations(Runnable)` lets validators evaluate a synthetic instance with a temporary annotation store. The caller's annotations are restored even if the evaluation throws.
+
 ### Fixed
 
 - Walking with property or array defaults now inserts a copy of the `default` value. Changing an object or array in the walked document no longer changes the schema or the defaults applied to later documents.
+- Walk each matching `patternProperties` schema so child keyword listeners run and configured defaults apply to matching values, with or without validation.
+- Allow child listeners to add properties during `additionalProperties` walks without interrupting traversal of the original properties.
+- With an integer bound and `"type": "integer"`, or a `type` array that lists `integer`, `maximum`, `minimum`, `exclusiveMaximum` and `exclusiveMinimum` now compare a fractional number exactly instead of truncating it. With `["integer", "number"]`, `5.5` no longer passes `"maximum": 5`; with `"type": "integer"` it now reports `maximum` in addition to `type`. A floating-point value outside the `long` range, such as `1e20`, gets a normal result instead of throwing `JsonNodeException`.
+- Walk schema-valued legacy `dependencies` with the dependency name in listener evaluation paths, including when validation is disabled or an optional property is missing. With property defaults enabled, these walks now apply defaults to the input object. A non-validating walk applies them even when the triggering property is absent.
+- Prevent dependency walks from failing when defaults add properties during traversal. Non-validating walks now stop reference cycles at the same instance location while still visiting recursive child properties.
+- Preserve parent-relative schema paths when `../` follows leading `./` segments or climbs above the starting directory, as in `file:a/../../schemas/main.json`.
+- Apply `propertyDependencies` only to string-valued properties, avoiding coercion and exceptions for other JSON types.
+- Do not collect property-name annotations at the corresponding property value location.
 
 ## 3.1.0- 2026-12-28
 
