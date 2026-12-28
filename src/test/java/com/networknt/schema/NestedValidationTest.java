@@ -435,4 +435,46 @@ class NestedValidationTest {
             assertEquals(2, context.getAnnotations().asMap().values().stream().mapToInt(List::size).sum());
         }
     }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void delegatedErrorsCheckRemainingCapacityBeforeCopying(boolean walk) {
+        Schema inner = schema("{\"minLength\":3,\"pattern\":\"^a\"}");
+        Schema outer = schema("{\"type\":\"string\"}");
+        JsonNode input = TextNode.valueOf("x");
+        ExecutionContext context = onType(event -> {
+            ExecutionContext active = event.getExecutionContext();
+            if (walk) {
+                inner.walk(active, input, true);
+            } else {
+                inner.validate(active, input, OutputFormat.DEFAULT);
+            }
+        });
+        context.executionConfig(config -> config.maxErrors(2));
+        context.addError(Error.builder().keyword("earlier").message("earlier").build());
+        List<Error> original = context.getErrors();
+        ValidationLimitExceededException failure = assertThrows(ValidationLimitExceededException.class,
+                () -> outer.walk(context, input, true));
+        assertEquals(ValidationLimitExceededException.LimitKind.ERRORS, failure.getLimitKind());
+        assertEquals("/pattern", failure.getEvaluationPath().toString());
+        assertEquals(2, original.size());
+        assertEquals("minLength", original.get(1).getKeyword());
+        assertSame(failure, assertThrows(ValidationLimitExceededException.class, context::getErrors));
+    }
+
+    @Test
+    void predicateErrorsDoNotConsumeAFullBudget() {
+        Schema inner = schema("{\"minLength\":3}");
+        JsonNode input = TextNode.valueOf("x");
+        ExecutionContext context = onType(event -> {
+            ExecutionContext active = event.getExecutionContext();
+            assertFalse(inner.validate(active, input, OutputFormat.BOOLEAN));
+            assertFalse(inner.walk(active, input, OutputFormat.FLAG, true, (ExecutionContextCustomizer) null).isValid());
+        });
+        context.executionConfig(config -> config.maxErrors(1));
+        context.addError(Error.builder().keyword("earlier").message("earlier").build());
+        schema("{\"type\":\"string\"}").walk(context, input, true);
+        assertEquals(1, context.getErrors().size());
+        assertEquals("earlier", context.getErrors().get(0).getKeyword());
+    }
 }

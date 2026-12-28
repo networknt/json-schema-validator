@@ -42,12 +42,16 @@ public class ExecutionContext {
     private static final class EvaluationState {
         private final long maxSteps;
         private final int maxDepth;
+        private final int maxErrors;
+        private final List<Error> resultErrors;
         private long admittedSteps;
         private long activeDepth;
 
-        private EvaluationState(ExecutionConfig config) {
+        private EvaluationState(ExecutionConfig config, List<Error> resultErrors) {
             this.maxSteps = config.getMaxEvaluationSteps();
             this.maxDepth = config.getMaxEvaluationDepth();
+            this.maxErrors = config.getMaxErrors();
+            this.resultErrors = resultErrors;
         }
     }
 
@@ -60,11 +64,14 @@ public class ExecutionContext {
                 return;
             }
             if (getExecutionConfig().getMaxEvaluationSteps() == 0
-                    && getExecutionConfig().getMaxEvaluationDepth() == 0) {
+                    && getExecutionConfig().getMaxEvaluationDepth() == 0
+                    && getExecutionConfig().getMaxErrors() == 0) {
                 evaluationPath = rootPath;
                 return;
             }
-            evaluationState = new EvaluationState(getExecutionConfig());
+            evaluationState = new EvaluationState(getExecutionConfig(), errors);
+            // Retained errors count when reusing a context.
+            checkResultSize();
         }
         EvaluationState state = evaluationState;
         NodePath path = state.activeDepth == 0 || evaluationPath == null ? rootPath : evaluationPath;
@@ -111,7 +118,14 @@ public class ExecutionContext {
             return;
         }
         if (--evaluationState.activeDepth == 0) {
-            evaluationState = null;
+            try {
+                // Also catch direct mutations of the result list or a listener's subList.
+                if (evaluationAbort == null) {
+                    checkResultSize();
+                }
+            } finally {
+                evaluationState = null;
+            }
         }
         // Also catches extensions that swallowed exhaustion on the last dispatch.
         checkEvaluationAborted();
@@ -321,14 +335,14 @@ public class ExecutionContext {
             }
             // A keyword may explicitly install a private list to inspect a probe's diagnostics.
             if (callerErrors != evaluationErrors) {
-                callerErrors.addAll(errors);
+                mergeErrors(callerErrors, errors);
             } else if (!predicate) {
                 if (callerFailFast != null ? callerFailFast : callerConfig.isFailFast()) {
                     Error first = errors.get(0);
-                    callerErrors.add(first);
+                    appendError(callerErrors, first);
                     throw new FailFastAssertionException(first);
                 }
-                callerErrors.addAll(errors);
+                mergeErrors(callerErrors, errors);
             }
         }
 
@@ -534,6 +548,9 @@ public class ExecutionContext {
      */
     public List<Error> getErrors() {
         checkEvaluationAborted();
+        if (evaluationState != null && errors == evaluationState.resultErrors) {
+            checkResultSize();
+        }
         return this.errors;
     }
 
@@ -548,8 +565,56 @@ public class ExecutionContext {
         return current.subList(Math.min(start, current.size()), current.size());
     }
 
+    private void checkResultSize() {
+        int limit = evaluationState.maxErrors;
+        if (limit > 0 && errors.size() > limit) {
+            abortErrorLimit(errors.get(limit));
+        }
+    }
+
+    private void abortErrorLimit(Error error) {
+        abortEvaluation(ValidationLimitExceededException.LimitKind.ERRORS, evaluationState.maxErrors,
+                error.getSchemaLocation(), error.getInstanceLocation(), error.getEvaluationPath());
+    }
+
+    // Temporary lists keep at most one extra diagnostic to identify the first
+    // overflow if a branch is eventually reported. Never charge discarded errors.
+    private boolean appendError(List<Error> target, Error error) {
+        checkEvaluationAborted();
+        EvaluationState state = evaluationState;
+        if (state != null && state.maxErrors > 0 && target.size() >= state.maxErrors) {
+            if (target == state.resultErrors) {
+                abortErrorLimit(target.size() > state.maxErrors ? target.get(state.maxErrors) : error);
+            }
+            if (target.size() > state.maxErrors) {
+                return false;
+            }
+        }
+        target.add(error);
+        return true;
+    }
+
+    /**
+     * Merges diagnostics already reported by child validators without invoking
+     * {@link #addError(Error)} a second time. Checks capacity before copying.
+     *
+     * @param target the result list or a temporary branch accumulator
+     * @param source diagnostics in evaluation order
+     */
+    public void mergeErrors(List<Error> target, List<Error> source) {
+        if (evaluationState == null || evaluationState.maxErrors == 0) {
+            target.addAll(source);
+            return;
+        }
+        for (Error error : source) {
+            if (!appendError(target, error)) {
+                break;
+            }
+        }
+    }
+
     public void addError(Error error) {
-        this.errors.add(error);
+        appendError(errors, error);
         if (this.isFailFast()) {
             throw new FailFastAssertionException(error);
         }

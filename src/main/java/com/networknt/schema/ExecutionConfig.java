@@ -77,10 +77,11 @@ public class ExecutionConfig {
 
     private final long maxEvaluationSteps;
     private final int maxEvaluationDepth;
+    private final int maxErrors;
 
     /**
      * Legacy constructor with unlimited evaluation. Subclass builders that support
-     * limits must use the builder constructor or the overload accepting both limits.
+     * limits must use the builder constructor or the overload accepting all three limits.
      *
      * @param locale the locale
      * @param annotationCollectionEnabled whether to report annotations
@@ -108,14 +109,21 @@ public class ExecutionConfig {
         this(builder.locale == null ? Locale.getDefault() : builder.locale, builder.annotationCollectionEnabled,
                 Objects.requireNonNull(builder.annotationCollectionFilter, "annotationCollectionFilter must not be null"),
                 builder.formatAssertionsEnabled, builder.failFast, builder.readOnly, builder.writeOnly,
-                builder.maxEvaluationSteps, builder.maxEvaluationDepth);
+                builder.maxEvaluationSteps, builder.maxEvaluationDepth, builder.maxErrors);
     }
 
     protected ExecutionConfig(Locale locale, boolean annotationCollectionEnabled,
             Predicate<String> annotationCollectionFilter, Boolean formatAssertionsEnabled, boolean failFast,
             Boolean readOnly, Boolean writeOnly, long maxEvaluationSteps, int maxEvaluationDepth) {
+        this(locale, annotationCollectionEnabled, annotationCollectionFilter, formatAssertionsEnabled, failFast,
+                readOnly, writeOnly, maxEvaluationSteps, maxEvaluationDepth, 0);
+    }
+
+    protected ExecutionConfig(Locale locale, boolean annotationCollectionEnabled,
+            Predicate<String> annotationCollectionFilter, Boolean formatAssertionsEnabled, boolean failFast,
+            Boolean readOnly, Boolean writeOnly, long maxEvaluationSteps, int maxEvaluationDepth, int maxErrors) {
         super();
-        if (maxEvaluationSteps < 0 || maxEvaluationDepth < 0) {
+        if (maxEvaluationSteps < 0 || maxEvaluationDepth < 0 || maxErrors < 0) {
             throw new IllegalArgumentException("Evaluation limits must not be negative");
         }
         this.locale = locale;
@@ -127,6 +135,12 @@ public class ExecutionConfig {
         this.writeOnly = writeOnly;
         this.maxEvaluationSteps = maxEvaluationSteps;
         this.maxEvaluationDepth = maxEvaluationDepth;
+        this.maxErrors = maxErrors;
+    }
+
+    /** @return maximum reported errors per execution, or zero for unlimited */
+    public int getMaxErrors() {
+        return maxErrors;
     }
 
     /** @return maximum admitted schema-entry and keyword-dispatch steps; zero means unlimited */
@@ -238,6 +252,7 @@ public class ExecutionConfig {
         copy.writeOnly = config.writeOnly;
         copy.maxEvaluationSteps = config.maxEvaluationSteps;
         copy.maxEvaluationDepth = config.maxEvaluationDepth;
+        copy.maxErrors = config.maxErrors;
         return copy;
     }
 
@@ -265,6 +280,7 @@ public class ExecutionConfig {
         protected Boolean writeOnly = null;
         protected long maxEvaluationSteps = 0;
         protected int maxEvaluationDepth = 0;
+        protected int maxErrors = 0;
 
         protected abstract T self();
 
@@ -368,6 +384,19 @@ public class ExecutionConfig {
          */
         public T maxEvaluationDepth(int maxEvaluationDepth) {
             this.maxEvaluationDepth = maxEvaluationDepth;
+            return self();
+        }
+
+        /**
+         * Limits reported errors. The first error beyond the limit aborts evaluation
+         * with {@link ValidationLimitExceededException}. Discarded branch diagnostics
+         * do not count. Zero (the default) means unlimited.
+         *
+         * @param maxErrors nonnegative error capacity
+         * @return the builder
+         */
+        public T maxErrors(int maxErrors) {
+            this.maxErrors = maxErrors;
             return self();
         }
 
