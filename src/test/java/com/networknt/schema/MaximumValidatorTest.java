@@ -19,6 +19,9 @@ package com.networknt.schema;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.DecimalNode;
+import com.fasterxml.jackson.databind.node.DoubleNode;
+import com.fasterxml.jackson.databind.node.FloatNode;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -305,6 +308,22 @@ class MaximumValidatorTest extends BaseJsonSchemaValidatorTest {
                 .validate("5.5", InputFormat.JSON).size());
         assertEquals(0, schemaRegistry.getSchema("{" + types + "\"exclusiveMinimum\": 5}")
                 .validate("5.5", InputFormat.JSON).size());
+    }
+
+    @Test
+    void nonFiniteNodesDoNotParticipateInBounds() {
+        SchemaRegistry registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7);
+        for (String type : new String[] { "", "\"type\":\"integer\"," }) {
+            Schema schema = registry.getSchema("{" + type + "\"maximum\":-1,\"minimum\":1,"
+                    + "\"exclusiveMaximum\":-1,\"exclusiveMinimum\":1}");
+            for (double value : new double[] { Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY }) {
+                for (JsonNode node : new JsonNode[] { DoubleNode.valueOf(value), FloatNode.valueOf((float) value) }) {
+                    assertTrue(schema.validate(node).stream().allMatch(error -> "type".equals(error.getKeyword())));
+                }
+            }
+        }
+        Schema maximum = registry.getSchema("{\"maximum\":5}");
+        assertEquals(1, maximum.validate(DecimalNode.valueOf(new BigDecimal("1e400"))).size());
     }
 
     @Test
