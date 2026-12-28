@@ -24,6 +24,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -376,5 +378,25 @@ class ItemsLegacyValidatorTest {
         assertTrue(schema.validate("{}", InputFormat.JSON).isEmpty());
         assertTrue(schema.walk("{}", InputFormat.JSON, true).getErrors().isEmpty());
         assertEquals(1, schema.walk("{\"list\":[\"a\",\"b\"]}", InputFormat.JSON, true).getErrors().size());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "{}", "[{}]" })
+    void walkCollectsItemsAnnotationsOnlyForArrays(String items) {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2019_09)
+                .getSchema("{\"properties\":{\"list\":{\"items\":" + items + "}}}");
+        assertEquals(List.of(), walkItemsAnnotations(schema, "{}"));
+        assertEquals(List.of(), walkItemsAnnotations(schema, "{\"list\":null}"));
+        assertEquals(List.of(), walkItemsAnnotations(schema, "{\"list\":42}"));
+        assertEquals(List.of(true), walkItemsAnnotations(schema, "{\"list\":[]}"));
+    }
+
+    private static List<Object> walkItemsAnnotations(Schema schema, String instance) {
+        Result result = schema.walk(instance, InputFormat.JSON, true,
+                context -> context.executionConfig(config -> config.annotationCollectionEnabled(true)
+                        .annotationCollectionFilter("items"::equals)));
+        return result.getExecutionContext().getAnnotations().asMap().values().stream()
+                .flatMap(List::stream).filter(annotation -> "items".equals(annotation.getKeyword()))
+                .map(annotation -> annotation.getValue()).toList();
     }
 }
