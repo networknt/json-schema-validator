@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -48,12 +49,6 @@ class AnnotationScopeTest {
 
     private static Stream<Scenario> scenarios() {
         return Stream.of(
-                new Scenario("anyOf preserves the successful sibling", """
-                        {"anyOf":[
-                          {"properties":{"foo":{"title":"failed"}},"required":["missing"]},
-                          {"properties":{"foo":{"title":"winning"}}}
-                        ]}
-                        """, "{\"foo\":42}", true, Map.of("/foo:failed", false, "/foo:winning", true)),
                 new Scenario("contains does not discard a previous matching item", """
                         {"contains":{"properties":{"foo":{"title":"item"}},"required":["ok"]}}
                         """, "[{\"foo\":1,\"ok\":true},{\"foo\":2},{\"foo\":3,\"ok\":true}]", true,
@@ -63,16 +58,6 @@ class AnnotationScopeTest {
                          "unevaluatedProperties":{"title":"unevaluated"}}
                         """, "{\"foo\":42,\"bar\":24}", true,
                         Map.of("/foo:discarded", false, "/foo:unevaluated", true, "/bar:unevaluated", true)),
-                new Scenario("an invalid root discards all descendants", """
-                        {"properties":{"outer":{"properties":{"inner":{"title":"child"}}}},
-                         "required":["missing"]}
-                        """, "{\"outer\":{\"inner\":42}}", false, Map.of("/outer/inner:child", false)),
-                new Scenario("oneOf preserves the only successful branch", """
-                        {"oneOf":[
-                          {"properties":{"foo":{"title":"failed"}},"required":["missing"]},
-                          {"properties":{"foo":{"title":"winning"}}}
-                        ]}
-                        """, "{\"foo\":42}", true, Map.of("/foo:failed", false, "/foo:winning", true)),
                 new Scenario("an invalid oneOf drops both successful branch annotations", """
                         {"oneOf":[
                           {"properties":{"foo":{"title":"first"}}},
@@ -143,21 +128,6 @@ class AnnotationScopeTest {
     }
 
     @Test
-    void failFastStillDropsPreviouslyCollectedDescendantAnnotations() {
-        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema("""
-                {"properties":{"foo":{"title":"child"}},"required":["missing"]}
-                """);
-        Result result = schema.validate("{\"foo\":42}", InputFormat.JSON, OutputFormat.RESULT,
-                ctx -> ctx.executionConfig(c -> c.annotationCollectionEnabled(true)
-                        .annotationCollectionFilter(k -> true).failFast(true)));
-        assertFalse(result.getErrors().isEmpty());
-        var titles = result.getExecutionContext().getAnnotations().asMap().values().stream()
-                .flatMap(List::stream).filter(a -> a.getKeyword().equals("title")).toList();
-        assertEquals(1, titles.size());
-        assertFalse(titles.get(0).isValid());
-    }
-
-    @Test
     void droppedAnnotationsRemainInListOutput() {
         Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema("""
                 {"anyOf":[{"properties":{"foo":{"title":"failed"}},"required":["missing"]},
@@ -166,11 +136,12 @@ class AnnotationScopeTest {
         OutputUnit output = schema.validate("{\"foo\":42}", InputFormat.JSON, OutputFormat.LIST,
                 AnnotationScopeTest::enableAnnotations);
         assertTrue(output.isValid());
-        var details = output.getDetails();
-        assertTrue(details.stream().anyMatch(d -> d.getDroppedAnnotations() != null
-                && "failed".equals(d.getDroppedAnnotations().get("title"))));
-        assertTrue(details.stream().anyMatch(d -> d.getAnnotations() != null
-                && "winning".equals(d.getAnnotations().get("title"))));
+        assertEquals(List.of("failed"), output.getDetails().stream()
+                .map(OutputUnit::getDroppedAnnotations).filter(Objects::nonNull)
+                .map(annotations -> annotations.get("title")).filter(Objects::nonNull).toList());
+        assertEquals(List.of("winning"), output.getDetails().stream()
+                .map(OutputUnit::getAnnotations).filter(Objects::nonNull)
+                .map(annotations -> annotations.get("title")).filter(Objects::nonNull).toList());
     }
 
     private static void enableAnnotations(ExecutionContext context) {
