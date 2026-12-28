@@ -451,6 +451,7 @@ public class SchemaRegistry {
                 .defaultDialectId(blueprint.defaultDialectId)
                 .nodeReader(blueprint.nodeReader)
                 .dialectRegistry(blueprint.dialectRegistry)
+                .schemaCacheEnabled(blueprint.schemaCacheEnabled)
                 .schemaRegistryConfig(blueprint.schemaRegistryConfig);
         return builder;
     }
