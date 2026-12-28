@@ -45,6 +45,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- With `"type": "integer"` and integer bounds, `maximum`, `minimum`, `exclusiveMaximum` and `exclusiveMinimum` now compare fractional values without truncation. For example, `-5.5` still fails the integer type check but no longer fails `exclusiveMaximum: -5`. [#1508](https://github.com/networknt/json-schema-validator/pull/1508)
 - Relative schema references now preserve parent directories when the base starts with `./../` or climbs above its starting directory. For example, `../../child.json` resolves to `file:../../child.json` against both `file:./../schemas/main.json` and `file:a/../../schemas/main.json`. [#1506](https://github.com/networknt/json-schema-validator/pull/1506) [#1513](https://github.com/networknt/json-schema-validator/pull/1513)
 - `propertyDependencies` now matches only JSON strings. Numbers, booleans, nulls, arrays and objects no longer trigger dependencies through string coercion. [#1505](https://github.com/networknt/json-schema-validator/pull/1505)
 - `propertyNames` no longer reports annotations from a property name at the corresponding property value location. [#1504](https://github.com/networknt/json-schema-validator/pull/1504)

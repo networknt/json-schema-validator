@@ -52,7 +52,8 @@ public class ExclusiveMaximumValidator extends BaseKeywordValidator {
                         int compare = node.bigIntegerValue().compareTo(new BigInteger(schemaNode.asText()));
                         return compare > 0 || compare == 0;
 
-                    } else if (node.isTextual()) {
+                    } else if (node.isTextual() || node.isBigDecimal()
+                            || (node.isFloatingPointNumber() && Double.isFinite(node.doubleValue()))) {
                         BigDecimal max = new BigDecimal(maximumText);
                         BigDecimal value = new BigDecimal(node.asText());
                         int compare = value.compareTo(max);

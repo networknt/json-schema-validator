@@ -26,6 +26,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 import static java.lang.String.format;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -287,6 +288,39 @@ class MaximumValidatorTest extends BaseJsonSchemaValidatorTest {
     }
 
     private static final String POSITIVE_TEST_CASE_TEMPLATE = "Expecting no validation errors, maximum %s is greater than value %s";
+
+    @Test
+    void fractionWithIntegerAndNumberTypes() {
+        final SchemaRegistry schemaRegistry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7);
+        final String types = "\"type\": [\"integer\", \"number\"], ";
+        assertEquals(1, schemaRegistry.getSchema("{" + types + "\"maximum\": 5}")
+                .validate("5.5", InputFormat.JSON).size());
+        assertEquals(1, schemaRegistry.getSchema("{" + types + "\"minimum\": -5}")
+                .validate("-5.5", InputFormat.JSON).size());
+        assertEquals(0, schemaRegistry.getSchema("{" + types + "\"exclusiveMaximum\": 6}")
+                .validate("5.5", InputFormat.JSON).size());
+        assertEquals(0, schemaRegistry.getSchema("{" + types + "\"exclusiveMaximum\": -5}")
+                .validate("-5.5", InputFormat.JSON).size());
+        assertEquals(1, schemaRegistry.getSchema("{" + types + "\"exclusiveMaximum\": 5}")
+                .validate("5.5", InputFormat.JSON).size());
+        assertEquals(0, schemaRegistry.getSchema("{" + types + "\"exclusiveMinimum\": 5}")
+                .validate("5.5", InputFormat.JSON).size());
+    }
+
+    @Test
+    void fractionalInputWithIntegerTypeReportsOnlyViolatedBounds() {
+        final SchemaRegistry registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7);
+        final String schema = "{\"type\": \"integer\", \"maximum\": 5, \"minimum\": -5,"
+                + " \"exclusiveMaximum\": 6, \"exclusiveMinimum\": -6}";
+        assertTrue(registry.getSchema(schema).validate("5.5", InputFormat.JSON).stream()
+                .anyMatch(error -> "maximum".equals(error.getKeyword())));
+        assertTrue(registry.getSchema(schema).validate("-5.5", InputFormat.JSON).stream()
+                .anyMatch(error -> "minimum".equals(error.getKeyword())));
+        assertEquals(1, registry.getSchema("{\"type\": \"integer\", \"exclusiveMaximum\": -5}")
+                .validate("-5.5", InputFormat.JSON).size());
+        assertEquals(1, registry.getSchema("{\"type\": \"integer\", \"exclusiveMinimum\": 5}")
+                .validate("5.5", InputFormat.JSON).size());
+    }
 
     private static void expectNoMessages(String[][] values, String schemaTemplate) throws IOException {
         expectNoMessages(values, schemaTemplate, mapper);

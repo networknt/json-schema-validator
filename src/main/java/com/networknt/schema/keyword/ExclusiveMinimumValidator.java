@@ -56,7 +56,8 @@ public class ExclusiveMinimumValidator extends BaseKeywordValidator {
                         int compare = node.bigIntegerValue().compareTo(new BigInteger(minimumText));
                         return compare < 0 || compare == 0;
 
-                    } else if (node.isTextual()) {
+                    } else if (node.isTextual() || node.isBigDecimal()
+                            || (node.isFloatingPointNumber() && Double.isFinite(node.doubleValue()))) {
                         BigDecimal min = new BigDecimal(minimumText);
                         BigDecimal value = new BigDecimal(node.asText());
                         int compare = value.compareTo(min);
