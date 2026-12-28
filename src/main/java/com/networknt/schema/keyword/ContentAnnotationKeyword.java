@@ -48,21 +48,16 @@ public enum ContentAnnotationKeyword implements Keyword {
             Schema parentSchema, SchemaContext schemaContext) {
         // contentSchema is meaningful only next to contentMediaType in the same schema object.
         // Do not depend on whether the media type annotation itself is collected by the filter.
-        Object annotationValue;
-        if (this == CONTENT_SCHEMA) {
-            annotationValue = parentSchema.getSchemaNode().has("contentMediaType")
-                    && (schemaNode.isObject() || schemaNode.isBoolean()) ? schemaNode : null;
-        } else {
-            annotationValue = schemaNode.isString() ? schemaNode.asString() : null;
-        }
+        boolean applicable = this == CONTENT_SCHEMA
+                ? parentSchema.getSchemaNode().has("contentMediaType") && (schemaNode.isObject() || schemaNode.isBoolean())
+                : schemaNode.isString();
 
         return new AbstractKeywordValidator(this, schemaNode, schemaLocation) {
             @Override
             public void validate(ExecutionContext executionContext, JsonNode node, JsonNode rootNode,
                     NodePath instanceLocation) {
-                if (annotationValue != null && node.isString() && collectAnnotations(executionContext)) {
-                    putAnnotation(executionContext,
-                            annotation -> annotation.instanceLocation(instanceLocation).value(annotationValue));
+                if (applicable && node.isString()) {
+                    putSchemaNodeAnnotation(executionContext, instanceLocation);
                 }
             }
         };

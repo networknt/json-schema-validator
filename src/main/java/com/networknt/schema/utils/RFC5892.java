@@ -180,8 +180,26 @@ public class RFC5892 {
      * @return whether the name is a valid {@code idn-hostname}
      */
     public static boolean isValid(String value) {
-        if ("".equals(value)) {
-            return false; // empty string should fail
+        return validate(value, null);
+    }
+
+    /**
+     * Validates a host name using the same rules as {@link #isValid(String)}
+     * and returns its ASCII spelling for downstream domain checks.
+     *
+     * @param value the host name
+     * @return the ASCII name, or null for an invalid name
+     */
+    public static String toAscii(String value) {
+        StringBuilder ascii = new StringBuilder();
+        return validate(value, ascii) ? ascii.toString() : null;
+    }
+
+    private static boolean validate(String value, StringBuilder ascii) {
+        // Each code point uses at most two UTF-16 units and costs at least one
+        // ASCII character. Bound the split even for long runs of separators.
+        if (value.isEmpty() || value.length() > 2 * MAX_NAME_LENGTH) {
+            return false;
         }
         // RFC 5892 calls each segment in a host name a label. They are separated by all the recognized label separators.
         // A limit of -1 keeps trailing empty strings, so every empty label is rejected below: a leading
@@ -195,22 +213,25 @@ public class RFC5892 {
             if (label.isEmpty()) return false;
 
             String unicode;
-            int aceLength;
+            String asciiLabel = label;
             if (isACE(label)) {
-                aceLength = label.length();
-                if (MAX_LABEL_LENGTH < aceLength) return false; // checked before the quadratic decode
+                if (MAX_LABEL_LENGTH < label.length()) return false; // checked before the quadratic decode
                 unicode = toUnicode(label);
                 if (null == unicode) return false;
             } else {
                 // An A-label is at least as long as its U-label has code points.
                 if (MAX_LABEL_LENGTH < label.codePointCount(0, label.length())) return false;
                 unicode = label;
-                aceLength = isAscii(label) ? label.length() : ACE_PREFIX_LENGTH + Punycode.encode(label).length();
+                if (!isAscii(label)) asciiLabel = ACE_PREFIX + Punycode.encode(label);
             }
             // RFC 5891 4.2.4.  Registration Validation Requirements
-            if (MAX_LABEL_LENGTH < aceLength) return false;
-            asciiLength += aceLength;
+            if (MAX_LABEL_LENGTH < asciiLabel.length()) return false;
+            asciiLength += asciiLabel.length();
             if (MAX_NAME_LENGTH < asciiLength) return false;
+            if (ascii != null) {
+                if (n > 0) ascii.append('.');
+                ascii.append(asciiLabel);
+            }
 
             labels[n] = unicode; // from here on, labels[0..n] hold U-labels; the Bidi check below reads them back
 
@@ -364,6 +385,22 @@ public class RFC5892 {
 
     private static boolean isACE(String value) {
         return value.regionMatches(true, 0, ACE_PREFIX, 0, ACE_PREFIX_LENGTH);
+    }
+
+    /**
+     * Checks the leading-mark rule of RFC 5891 section 4.2.3.2 independently
+     * of other label restrictions, including for Punycode labels.
+     *
+     * @param label a single domain label
+     * @return whether the plain or decoded label starts with a combining mark
+     */
+    public static boolean startsWithCombiningMark(String label) {
+        // Bound the quadratic decoder just as in isValidALabel.
+        if (isACE(label) && label.length() <= MAX_LABEL_LENGTH) {
+            String unicode = toUnicode(label);
+            return unicode != null && isCombiningMark(unicode.codePointAt(0));
+        }
+        return !label.isEmpty() && isCombiningMark(label.codePointAt(0));
     }
 
     private static boolean isCombiningMark(int codepoint) {

@@ -184,7 +184,7 @@ public class PropertiesValidator extends BaseKeywordValidator {
         }
         propertyWalkHandler.postWalk(executionContext, KeywordType.PROPERTIES.getValue(),
                 propertyNode, rootNode, path, propertySchema, this,
-                executionContext.getErrors().subList(currentErrors, executionContext.getErrors().size()));
+                executionContext.getErrorsSince(currentErrors));
     }
 
     public Map<String, Schema> getSchemas() {

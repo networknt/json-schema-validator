@@ -21,13 +21,13 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Thrown when an assertion happens and the evaluation can fail fast.
+ * Stops evaluation at the first assertion error when fail-fast is active.
+ * {@link ExecutionContext#addError(Error)} throws this exception for new errors.
+ * A failing {@code anyOf} can also propagate an already reported branch error
+ * after restoring fail-fast mode, without reporting it twice.
  * <p>
- * This doesn't extend off SchemaException as it is used for flow control
- * and is intended to be caught in a specific place.
- * <p>
- * This will be caught in the Schema validate method to be passed to the
- * output formatter.
+ * The output-format entry points in {@link Schema#validate} and {@link Schema#walk}
+ * catch this exception and pass the error to the output formatter.
  */
 public class FailFastAssertionException extends RuntimeException {
     private static final long serialVersionUID = 1L;

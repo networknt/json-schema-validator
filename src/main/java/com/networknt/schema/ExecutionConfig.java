@@ -78,12 +78,12 @@ public class ExecutionConfig {
     private final long maxEvaluationSteps;
     private final int maxEvaluationDepth;
     private final long maxRegexSteps;
+    private final int maxErrors;
 
     /**
      * Legacy constructor with unlimited evaluation. Subclass builders that support
      * limits must use the builder constructor or the overload accepting
-     * {@code maxRegexSteps}. The overload accepting only {@code maxEvaluationSteps}
-     * and {@code maxEvaluationDepth} leaves regex matching unlimited.
+     * all four limits. Older overloads leave omitted limits unlimited.
      *
      * @param locale the locale
      * @param annotationCollectionEnabled whether to report annotations
@@ -111,7 +111,7 @@ public class ExecutionConfig {
         this(builder.locale == null ? Locale.getDefault() : builder.locale, builder.annotationCollectionEnabled,
                 Objects.requireNonNull(builder.annotationCollectionFilter, "annotationCollectionFilter must not be null"),
                 builder.formatAssertionsEnabled, builder.failFast, builder.readOnly, builder.writeOnly,
-                builder.maxEvaluationSteps, builder.maxEvaluationDepth, builder.maxRegexSteps);
+                builder.maxEvaluationSteps, builder.maxEvaluationDepth, builder.maxRegexSteps, builder.maxErrors);
     }
 
     protected ExecutionConfig(Locale locale, boolean annotationCollectionEnabled,
@@ -125,8 +125,16 @@ public class ExecutionConfig {
             Predicate<String> annotationCollectionFilter, Boolean formatAssertionsEnabled, boolean failFast,
             Boolean readOnly, Boolean writeOnly, long maxEvaluationSteps, int maxEvaluationDepth,
             long maxRegexSteps) {
+        this(locale, annotationCollectionEnabled, annotationCollectionFilter, formatAssertionsEnabled, failFast,
+                readOnly, writeOnly, maxEvaluationSteps, maxEvaluationDepth, maxRegexSteps, 0);
+    }
+
+    protected ExecutionConfig(Locale locale, boolean annotationCollectionEnabled,
+            Predicate<String> annotationCollectionFilter, Boolean formatAssertionsEnabled, boolean failFast,
+            Boolean readOnly, Boolean writeOnly, long maxEvaluationSteps, int maxEvaluationDepth,
+            long maxRegexSteps, int maxErrors) {
         super();
-        if (maxEvaluationSteps < 0 || maxEvaluationDepth < 0 || maxRegexSteps < 0) {
+        if (maxEvaluationSteps < 0 || maxEvaluationDepth < 0 || maxRegexSteps < 0 || maxErrors < 0) {
             throw new IllegalArgumentException("Evaluation limits must not be negative");
         }
         this.locale = locale;
@@ -139,6 +147,12 @@ public class ExecutionConfig {
         this.maxEvaluationSteps = maxEvaluationSteps;
         this.maxEvaluationDepth = maxEvaluationDepth;
         this.maxRegexSteps = maxRegexSteps;
+        this.maxErrors = maxErrors;
+    }
+
+    /** @return maximum reported errors per execution, or zero for unlimited */
+    public int getMaxErrors() {
+        return maxErrors;
     }
 
     /** @return maximum admitted schema-entry and keyword-dispatch steps; zero means unlimited */
@@ -237,18 +251,24 @@ public class ExecutionConfig {
     }
 
     /**
-     * Returns the value of the read only flag.
+     * Returns the read only policy.
+     * <p>
+     * See {@link BuilderSupport#readOnly(Boolean)} for what the policy does.
      *
      * @return the value of read only flag or null if not set
+     * @see BuilderSupport#readOnly(Boolean)
      */
     public Boolean getReadOnly() {
         return this.readOnly;
     }
 
     /**
-     * Returns the value of the write only flag.
+     * Returns the write only policy.
+     * <p>
+     * See {@link BuilderSupport#writeOnly(Boolean)} for what the policy does.
      *
      * @return the value of the write only flag or null if not set
+     * @see BuilderSupport#writeOnly(Boolean)
      */
     public Boolean getWriteOnly() {
         return this.writeOnly;
@@ -270,6 +290,7 @@ public class ExecutionConfig {
         copy.maxEvaluationSteps = config.maxEvaluationSteps;
         copy.maxEvaluationDepth = config.maxEvaluationDepth;
         copy.maxRegexSteps = config.maxRegexSteps;
+        copy.maxErrors = config.maxErrors;
         return copy;
     }
 
@@ -286,6 +307,14 @@ public class ExecutionConfig {
 
     /**
      * Builder for {@link ExecutionConfig}.
+     * <p>
+     * The {@code readOnly} and {@code writeOnly} policies apply to the keyword in
+     * Draft 7 and later, including the OpenAPI 3.0 and 3.1 dialects. When a policy is
+     * true, the keyword reports an error unless its value is the boolean false. A
+     * property whose keyword the policy asserts for (any value but the boolean false)
+     * is also exempt from required, whether or not the dialect defines the keyword,
+     * and the active dialect also determines which restrictions apply through
+     * {@code $ref} and {@code allOf}.
      */
     public static abstract class BuilderSupport<T> {
         protected Locale locale = Locale.ROOT;
@@ -298,6 +327,7 @@ public class ExecutionConfig {
         protected long maxEvaluationSteps = 0;
         protected int maxEvaluationDepth = 0;
         protected long maxRegexSteps = 0;
+        protected int maxErrors = 0;
 
         protected abstract T self();
 
@@ -369,11 +399,25 @@ public class ExecutionConfig {
             return self();
         }
 
+        /**
+         * Sets the read only policy. See {@link BuilderSupport} for what the policy does.
+         *
+         * @param readOnly the read only policy, null clears it so that the getter returns
+         *                 null
+         * @return the builder
+         */
         public T readOnly(Boolean readOnly) {
             this.readOnly = readOnly;
             return self();
         }
 
+        /**
+         * Sets the write only policy. See {@link BuilderSupport} for what the policy does.
+         *
+         * @param writeOnly the write only policy, null clears it so that the getter
+         *                  returns null
+         * @return the builder
+         */
         public T writeOnly(Boolean writeOnly) {
             this.writeOnly = writeOnly;
             return self();
@@ -401,6 +445,19 @@ public class ExecutionConfig {
          */
         public T maxEvaluationDepth(int maxEvaluationDepth) {
             this.maxEvaluationDepth = maxEvaluationDepth;
+            return self();
+        }
+
+        /**
+         * Limits reported errors. The first error beyond the limit aborts evaluation
+         * with {@link ValidationLimitExceededException}. Discarded branch diagnostics
+         * do not count. Zero (the default) means unlimited.
+         *
+         * @param maxErrors nonnegative error capacity
+         * @return the builder
+         */
+        public T maxErrors(int maxErrors) {
+            this.maxErrors = maxErrors;
             return self();
         }
 

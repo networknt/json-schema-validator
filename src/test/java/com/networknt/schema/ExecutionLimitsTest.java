@@ -217,8 +217,58 @@ class ExecutionLimitsTest {
         assertEquals(context.getErrors(), slices.get(1));
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = { 0, 10 })
+    void nestedBooleanValidationRestoresWalkErrors(int steps) {
+        Schema nested = schema("{\"type\":\"integer\"}");
+        ExecutionContext context = context(steps, 0);
+        List<Error> callerErrors = context.getErrors();
+        AtomicInteger completions = new AtomicInteger();
+        context.walkConfig(config -> config.keywordWalkHandler(KeywordWalkHandler.builder()
+                .keywordWalkListener("type", new WalkListener() {
+                    public WalkFlow onWalkStart(WalkEvent event) {
+                        assertFalse(nested.validate(event.getExecutionContext(), event.getInstanceNode(), OutputFormat.BOOLEAN));
+                        return WalkFlow.CONTINUE;
+                    }
+                    public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                        assertTrue(errors.isEmpty());
+                        completions.incrementAndGet();
+                    }
+                }).build()));
+        JsonNode value = node("\"x\"");
+        schema("{\"type\":\"string\"}").walk(context, value, value, ROOT, true);
+        assertEquals(1, completions.get());
+        assertTrue(callerErrors.isEmpty());
+        assertUnwound(context, callerErrors);
+    }
+
     @Test
-    void walkRejectsUnrestoredErrorListInsteadOfClampingItsOffset() {
+    void walkPreservesKeywordFailureAfterErrorListSwap() {
+        FailFastAssertionException failure = new FailFastAssertionException(
+                Error.builder().keyword("fail").message("original").build());
+        AbstractKeyword keyword = new AbstractKeyword("fail") {
+            public KeywordValidator newValidator(SchemaLocation location, JsonNode value,
+                    Schema parent, SchemaContext schemaContext) {
+                return new AbstractKeywordValidator(this, value, location) {
+                    public void validate(ExecutionContext context, JsonNode node, JsonNode root, NodePath path) {
+                        context.setErrors(new ArrayList<>());
+                        throw failure;
+                    }
+                };
+            }
+        };
+        Schema schema = SchemaRegistry.withDialect(Dialect.builder("urn:limits:fail", Dialects.getDraft202012())
+                .keyword(keyword).build()).getSchema("{\"fail\":true}");
+        ExecutionContext context = context(0, 0);
+        List<Error> callerErrors = context.getErrors();
+        JsonNode value = node("1");
+        assertSame(failure, assertThrows(FailFastAssertionException.class,
+                () -> schema.walk(context, value, value, ROOT, true)));
+        assertUnwound(context, callerErrors);
+    }
+
+    @Test
+    void limitedWalkRejectsUnrestoredErrorListInsteadOfClampingItsOffset() {
         AbstractKeyword keyword = new AbstractKeyword("replaceErrors") {
             public KeywordValidator newValidator(SchemaLocation location, JsonNode value,
                     Schema parent, SchemaContext schemaContext) {
@@ -231,7 +281,7 @@ class ExecutionLimitsTest {
         };
         Schema schema = SchemaRegistry.withDialect(Dialect.builder("urn:limits:replace", Dialects.getDraft202012())
                 .keyword(keyword).build()).getSchema("{\"replaceErrors\":true}");
-        ExecutionContext context = context(0, 0);
+        ExecutionContext context = context(10, 0);
         context.addError(Error.builder().keyword("existing").message("existing").build());
         AtomicInteger completions = new AtomicInteger();
         context.walkConfig(config -> config.keywordWalkHandler(KeywordWalkHandler.builder()
@@ -651,6 +701,32 @@ class ExecutionLimitsTest {
         assertEquals(2, postCalls.get());
         assertEquals(1, parent.size());
         assertUnwound(context, parent);
+    }
+
+    @Test
+    void wrappedLimitFailureRemainsSerializable() throws Exception {
+        ExecutionContext context = context(2, 0);
+        context.walkConfig(config -> config.keywordWalkHandler(KeywordWalkHandler.builder()
+                .keywordWalkListener(new WalkListener() {
+                    public WalkFlow onWalkStart(WalkEvent event) {
+                        try {
+                            schema("{}").validate(context, event.getInstanceNode());
+                        } catch (ValidationLimitExceededException abort) {
+                            throw new IllegalStateException("wrapper", new RuntimeException(abort));
+                        }
+                        return WalkFlow.CONTINUE;
+                    }
+                    public void onWalkEnd(WalkEvent event, List<Error> errors) { }
+                }).build()));
+        ValidationLimitExceededException failure = assertThrows(ValidationLimitExceededException.class,
+                () -> schema("{\"type\":\"string\"}").walk(context, node("1"), true));
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ObjectOutputStream stream = new ObjectOutputStream(bytes)) { stream.writeObject(failure); }
+        try (ObjectInputStream stream = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            ValidationLimitExceededException restored = (ValidationLimitExceededException) stream.readObject();
+            assertEquals(failure.getLimitKind(), restored.getLimitKind());
+        }
+        assertEquals(0, failure.getSuppressed().length);
     }
 
     private static Schema swallowingSchema(AtomicReference<ValidationLimitExceededException> swallowed) {
