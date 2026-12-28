@@ -9,6 +9,9 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Breaking changes
 
+- `email` and `idn-email` reject ASCII controls in quoted local parts and allow only printable ASCII after a backslash. The 64-octet local-part limit now counts UTF-8 bytes, including quotes and escapes. [#1472](https://github.com/networknt/json-schema-validator/issues/1472)
+- The default `idn-email` validator checks internationalized domains with the same IDNA rules as `idn-hostname` after NFC normalization and case handling that preserves Cherokee capitals. It now rejects fullwidth letters (ｅxample.com) and symbols (☃.com) previously accepted through IDNA2003 mapping. It also rejects invalid `xn--` labels, trailing label separators and dot look-alikes such as U+FE52. Custom email validators retain their domain policy. [#1472](https://github.com/networknt/json-schema-validator/issues/1472)
+
 - `email` now requires ASCII. Use `idn-email` for internationalized addresses. Both formats reject non-ASCII whitespace, including non-breaking spaces. These checks run before any custom `EmailValidator`. To accept non-ASCII addresses under `email`, register a custom `Format`.
 - `email` and `idn-email` reject backslash escapes in unquoted local parts and require an unescaped closing quote in quoted local parts. `idn-email` also rejects Unicode domain labels that start with a combining mark, including after IDN conversion. [#1431](https://github.com/networknt/json-schema-validator/issues/1431)
 
@@ -35,12 +38,14 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 - Code points added after Unicode 5.2: the bundled RFC 5892 Appendix B table predates them, so they are classified with the running JDK's Unicode data, approximating the RFC 5892 derivation. Letters, marks and digits that are stable under NFKC and case folding are accepted, such as Adlam small letters and new Cherokee capitals. Emoji, symbols, upper case, format controls, letters that fold to another letter (U+1C80) and the default-ignorable U+180F are rejected, as are Cherokee small letters.
 - Known limits:
   - Verdicts for code points newer than the JDK's Unicode version depend on the JDK. Java 8 uses Unicode 6.2 and rejects valid labels containing newer characters, including Adlam: `xn--9d6hc.example` is now rejected by `hostname` on Java 8, although the old LDH regex accepted it. Java 11 and later recognize Adlam. A Unicode 14 letter is rejected on Java 17 (Unicode 13) and accepted on Java 21.
-  - The `idn-email` leading combining mark check also depends on the JDK’s Unicode data. For example, Java 8 may accept an `xn--` label whose first decoded character is a combining mark added after Unicode 6.2.
+  - The default `idn-email` validator also relies on the JDK’s Unicode data. Java 8 rejects Adlam labels in both Unicode and Punycode.
   - The virama list stops at Unicode 16.0.
   - `idn-hostname` does not apply UTS 46 mapping.
 - With Ethlo present, `date-time` now rejects space-separated values such as `2020-01-01 12:00:00Z` and leap-second strings without an offset such as `2016-12-31T23:59:60`. Ethlo previously accepted these forms. RFC 3339 requires `T`/`t` and an explicit `Z`/`z` or signed `HH:MM` offset; callers relying on those spellings must supply the required separator/offset. The fallback already rejected both forms. (#1316)
 
 ### Fixed
+
+- `idn-email` accepts U+0085 in local parts. The default validator also accepts domains containing newer Unicode letters such as Adlam when the running JDK recognizes them, whether written directly or in Punycode. [#1472](https://github.com/networknt/json-schema-validator/issues/1472)
 
 - `email` and `idn-email` accept dotted-decimal IPv4-looking domains without brackets, following the JSON Schema Test Suite. Bracketed address literal validation is unchanged. [#1431](https://github.com/networknt/json-schema-validator/issues/1431)
 
@@ -99,6 +104,8 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 - `Error.getMessageKey()` now returns the message key when the schema supplies a custom message, such as `type` or `required`, instead of the custom message text. Unresolved `$ref`, `$dynamicRef` and `$recursiveRef` errors return `internal.unresolvedRef` instead of `Reference {0} cannot be resolved`. Use `getMessage()` for the text and `isCustomMessage()` to detect custom messages. Errors created without a key still use their message pattern as the key. (#1319)
 
 ### Security
+
+- `idn-email` limits raw domains to 4,096 UTF-16 units and individual labels to 512 before invoking the default or a custom `EmailValidator`. This bounds Unicode normalization work and prevents JDK conversion errors on oversized labels. [#1472](https://github.com/networknt/json-schema-validator/issues/1472)
 
 - The `SchemaLoader` allow and block predicates apply to each redirect target too. `IriResourceLoader` follows up to 5 redirects itself, and checked only that the target is http or https, so a schema from an allowed host that answers with a redirect could load a schema from a host the predicates refuse, and send it a GET request. `IriResourceLoader` has a new constructor that takes a `Predicate<AbsoluteIri>` redirect filter, which is tested with each redirect target, without its fragment, before it is requested. A `SchemaLoader` with allow or block predicates loads through each `IriResourceLoader`, such as `IriResourceLoader.getInstance()`, with a filter that requires its predicates, and the loader's own filter if it has one, to accept the target, and throws `InvalidSchemaException` with the redirect target as the argument when they refuse it. A subclass of `IriResourceLoader` is used as it is, so it must be given the filter itself. `new SchemaLoader(SchemaLoader)` also keeps the allow and block predicates of the copy; before, it dropped them. The `SecurityException` for a redirect now says whether the `Location` header is missing, the target is not http or https, or there were more than 5 redirects. [GHSA-2pcj-q5wx-6vjg](https://github.com/networknt/json-schema-validator/security/advisories/GHSA-2pcj-q5wx-6vjg)
 - `email` and `idn-email` no longer take quadratic time to reject malformed addresses with many `@` characters. Each attempt to match the domain now stops at the next `@`. Quoted local parts can still contain `@`. [#1460](https://github.com/networknt/json-schema-validator/pull/1460)
