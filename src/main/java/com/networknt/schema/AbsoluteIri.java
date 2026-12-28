@@ -199,7 +199,12 @@ public class AbsoluteIri {
         }
         StringBuilder directory = new StringBuilder(base.substring(0, end));
         // Scheme prefixes act as roots unless the base path already starts with "../".
-        if (!rooted && (root == 0 || base.startsWith("../", root))) {
+        // Leading "./" segments do not change whether the path is parent-relative.
+        int relativeStart = root;
+        while (base.startsWith("./", relativeStart)) {
+            relativeStart += 2;
+        }
+        if (!rooted && (root == 0 || base.startsWith("../", relativeStart))) {
             for (int i = 0; i < parents; i++) {
                 directory.append("../");
             }
