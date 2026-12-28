@@ -18,6 +18,7 @@ package com.networknt.schema.format;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.List;
+import java.util.Locale;
 
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -38,13 +39,27 @@ import com.networknt.schema.SpecificationVersion;
 class DurationFormatTest {
 
     private static boolean valid(String value, boolean strict) {
+        return validate(value, strict, Locale.ENGLISH).isEmpty();
+    }
+
+    private static List<Error> validate(String value, boolean strict, Locale locale) {
         SchemaRegistryConfig config = SchemaRegistryConfig.builder().strict("duration", strict).build();
         Schema schema = SchemaRegistry
                 .withDefaultDialect(SpecificationVersion.DRAFT_2020_12, builder -> builder.schemaRegistryConfig(config))
                 .getSchema("{\"type\": \"string\", \"format\": \"duration\"}");
-        List<Error> errors = schema.validate("\"" + value + "\"", InputFormat.JSON,
-                executionContext -> executionContext.executionConfig(c -> c.formatAssertionsEnabled(true)));
-        return errors.isEmpty();
+        return schema.validate("\"" + value + "\"", InputFormat.JSON,
+                executionContext -> executionContext.executionConfig(c -> c.formatAssertionsEnabled(true).locale(locale)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void durationMessageFitsBothModes(boolean strict) {
+        String value = strict ? "P1Y2D" : "PT";
+        List<Error> errors = validate(value, strict, Locale.ENGLISH);
+        assertEquals(1, errors.size());
+        assertEquals("format.duration", errors.get(0).getMessageKey());
+        assertEquals("must be a valid duration", errors.get(0).getMessage());
+        assertEquals("debe ser una duración válida", validate(value, strict, Locale.forLanguageTag("es")).get(0).getMessage());
     }
 
     @ParameterizedTest
