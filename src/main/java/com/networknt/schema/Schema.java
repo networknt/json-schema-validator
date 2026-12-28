@@ -1578,6 +1578,12 @@ public class Schema implements Validator {
     @Override
     public void walk(ExecutionContext executionContext, JsonNode node, JsonNode rootNode,
             NodePath instanceLocation, boolean shouldValidateSchema) {
+        ExecutionContext.WalkFrame parent = executionContext.walkFrame;
+        boolean track = !shouldValidateSchema && node != null;
+        if (track && parent != null && parent.contains(this, node, instanceLocation)) {
+            executionContext.checkEvaluationAborted();
+            return;
+        }
         executionContext.enterEvaluation(getSchemaLocation(), instanceLocation, atRoot());
         executionContext.evaluationSchema.addLast(this);
         // Walk through all the JSONWalker's.
@@ -1606,6 +1612,9 @@ public class Schema implements Validator {
         boolean valid = false;
         boolean sharesEnclosingErrors = false;
         try {
+            if (track) {
+                executionContext.walkFrame = new ExecutionContext.WalkFrame(this, node, instanceLocation, parent);
+            }
             List<Error> keywordErrors = executionContext.getErrors();
             sharesEnclosingErrors = enclosingErrors == keywordErrors;
             executionContext.evaluationErrors = keywordErrors;
@@ -1656,6 +1665,7 @@ public class Schema implements Validator {
             executionContext.preserveEvaluationAbort(failure);
             throw failure;
         } finally {
+            executionContext.walkFrame = parent;
             executionContext.evaluationSchema.removeLast();
             // A child walking the same list may have replaced it through an unlimited
             // listener. Keep that replacement visible to the enclosing walk.

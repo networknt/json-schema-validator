@@ -16,6 +16,7 @@
 
 package com.networknt.schema.keyword;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -66,8 +67,9 @@ public class PropertyDependenciesValidator extends BaseKeywordValidator implemen
 
     protected void validate(ExecutionContext executionContext, JsonNode node, JsonNode rootNode,
             NodePath instanceLocation, boolean walk) {
+        // A child walk can add default properties to this same object.
         Set<Entry<String, JsonNode>> properties = node.properties();
-        for (Entry<String, JsonNode> property : properties) {
+        for (Entry<String, JsonNode> property : walk ? new ArrayList<>(properties) : properties) {
             String propertyName = property.getKey();
             if (property.getValue().isTextual()) {
                 String propertyValue = property.getValue().textValue();

@@ -52,8 +52,10 @@ public class DependentSchemas extends BaseKeywordValidator {
 
     protected void validate(ExecutionContext executionContext, JsonNode node, JsonNode rootNode,
             NodePath instanceLocation, boolean walk) {
-        for (Iterator<String> it = node.fieldNames(); it.hasNext(); ) {
-            String pname = it.next();
+        // A child walk can add default properties to this same object.
+        Set<Map.Entry<String, JsonNode>> properties = node.properties();
+        for (Map.Entry<String, JsonNode> property : walk ? new ArrayList<>(properties) : properties) {
+            String pname = property.getKey();
             Schema schema = this.schemaDependencies.get(pname);
             if (schema != null) {
                 executionContext.evaluationPathAddLast(pname);
