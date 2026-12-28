@@ -35,6 +35,10 @@ public class EmailFormat implements Format {
 
     @Override
     public boolean matches(ExecutionContext executionContext, String value) {
+        // The email format is ASCII-only; internationalized addresses use idn-email.
+        if (value != null && value.chars().anyMatch(ch -> ch > 0x7F)) {
+            return false;
+        }
         return this.emailValidator.isValid(value);
     }
     
