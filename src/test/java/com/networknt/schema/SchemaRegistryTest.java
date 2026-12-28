@@ -168,4 +168,20 @@ class SchemaRegistryTest {
             registry.getSchema("INVALID_JSON");
         });
     }
+
+    @Test
+    void copyShouldCopySchemaCacheSetting() {
+        SchemaLocation location = SchemaLocation.of("https://example.com/age.json");
+        Map<String, String> schemas = new HashMap<>();
+        SchemaRegistry original = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
+                builder -> builder.schemaCacheEnabled(false).schemas(schemas::get));
+        SchemaRegistry copy = SchemaRegistry.builder(original).build();
+
+        schemas.put("https://example.com/age.json", "{\"type\":\"string\"}");
+        assertFalse(copy.getSchema(location).validate("42", InputFormat.JSON).isEmpty());
+
+        // The schema changes, so the copy must load it again and accept 42
+        schemas.put("https://example.com/age.json", "{\"type\":\"integer\"}");
+        assertTrue(copy.getSchema(location).validate("42", InputFormat.JSON).isEmpty());
+    }
 }
