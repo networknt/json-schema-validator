@@ -17,6 +17,7 @@
 package com.networknt.schema.keyword;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 
 /** Exact finite decimal key for loose enum strings, without exponent expansion. */
 final class NumericStringValue {
@@ -128,6 +129,14 @@ final class NumericStringValue {
         int trailingZeros = significandEnd - lastNonzero - 1 - (point > lastNonzero ? 1 : 0);
         return new NumericStringValue(start == 0 ? 1 : -1, digits,
                 exponent - fractionDigits + trailingZeros);
+    }
+
+    BigInteger absoluteCoefficient() {
+        return new BigInteger(digits);
+    }
+
+    long power() {
+        return power;
     }
 
     private static boolean isDigit(char value) {
