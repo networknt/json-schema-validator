@@ -185,27 +185,27 @@ public class AbsoluteIri {
 
     private static StringBuilder resolveDirectory(String base, int root, boolean rooted, int parents) {
         int end = Math.max(root, base.lastIndexOf('/') + 1);
-        // Only interpret a base segment when a parent step reaches it. Crossing
-        // an existing ".." requires one more step, while "." consumes none.
+        // Walk backwards only as far as the reference requires. Match each ".."
+        // in the base with a directory before consuming a parent from the reference.
+        int baseParents = 0;
         while (parents > 0 && end > root) {
             int previous = Math.max(root, base.lastIndexOf('/', end - 2) + 1);
             String segment = base.substring(previous, end - 1);
             if ("..".equals(segment)) {
-                parents++;
+                baseParents++;
             } else if (!".".equals(segment)) {
-                parents--;
+                if (baseParents > 0) {
+                    baseParents--;
+                } else {
+                    parents--;
+                }
             }
             end = previous;
         }
         StringBuilder directory = new StringBuilder(base.substring(0, end));
-        // Scheme prefixes act as roots unless the base path already starts with "../".
-        // Leading "./" segments do not change whether the path is parent-relative.
-        int relativeStart = root;
-        while (base.startsWith("./", relativeStart)) {
-            relativeStart += 2;
-        }
-        if (!rooted && (root == 0 || base.startsWith("../", relativeStart))) {
-            for (int i = 0; i < parents; i++) {
+        // A scheme acts as a root unless the base itself climbs above its start.
+        if (!rooted && (root == 0 || baseParents > 0)) {
+            for (int i = 0; i < parents + baseParents; i++) {
                 directory.append("../");
             }
         }
