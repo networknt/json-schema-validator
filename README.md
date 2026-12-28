@@ -248,7 +248,7 @@ The `json-schema-validator` package is published to Maven Central and is availab
 <dependency>
     <groupId>com.networknt</groupId>
     <artifactId>json-schema-validator</artifactId>
-    <version>3.0.9</version>
+    <version>3.1.0</version>
 </dependency>
 ```
 
@@ -270,7 +270,7 @@ dependencies {
 
 ```java
 dependencies {
-    implementation(group: 'com.networknt', name: 'json-schema-validator', version: '3.0.9');
+    implementation(group: 'com.networknt', name: 'json-schema-validator', version: '3.1.0');
 }
 ```
 
