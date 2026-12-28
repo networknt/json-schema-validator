@@ -16,6 +16,7 @@
 package com.networknt.schema.utils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.net.MalformedURLException;
 import java.net.URI;
@@ -64,6 +65,16 @@ class AbsoluteIrisTest {
     void convertsOnlyTheUnicodeHost(String suffix) {
         assertEquals("https://xn--bcher-kva.example" + suffix,
                 AbsoluteIris.toUri(AbsoluteIri.of("https://bücher.example" + suffix)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\uff0f", "\uff1f", "\uff03", "\uff20", "\uff1a", "\uff3b", "\uff3d",
+            "\uff3c", "\uff05", "\u00a0" })
+    void rejectsHostConversionThatIntroducesUriSyntax(String character) {
+        String host = "a" + character + "b.example";
+        assertThrows(IllegalArgumentException.class, () -> AbsoluteIris.unicodeToASCII(host));
+        assertThrows(IllegalArgumentException.class, () -> AbsoluteIris.toUri(AbsoluteIri.of("https://" + host + "/s")));
+        assertThrows(IllegalArgumentException.class, () -> AbsoluteIris.toUri(AbsoluteIri.of("https://" + host + ":8443/s")));
     }
 
     @Test
