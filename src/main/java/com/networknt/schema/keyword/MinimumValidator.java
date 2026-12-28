@@ -75,8 +75,7 @@ public class MinimumValidator extends BaseKeywordValidator {
                     } else if (node.isTextual() || node.isBigDecimal()
                             || (node.isFloatingPointNumber() && Double.isFinite(node.doubleValue()))) {
                         BigDecimal min = new BigDecimal(minimumText);
-                        BigDecimal value = new BigDecimal(node.asText());
-                        int compare = value.compareTo(min);
+                        int compare = NumericStringValue.compareToBound(node.asText(), min);
                         return compare < 0 || (excludeEqual && compare == 0);
 
                     }
@@ -105,8 +104,7 @@ public class MinimumValidator extends BaseKeywordValidator {
                         return node.doubleValue() < 0;
                     }
                     final BigDecimal min = new BigDecimal(minimumText);
-                    BigDecimal value = new BigDecimal(node.asText());
-                    int compare = value.compareTo(min);
+                    int compare = NumericStringValue.compareToBound(node.asText(), min);
                     return compare < 0 || (excludeEqual && compare == 0);
                 }
 
