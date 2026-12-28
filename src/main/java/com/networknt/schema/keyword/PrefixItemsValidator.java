@@ -150,11 +150,16 @@ public class PrefixItemsValidator extends BaseKeywordValidator {
 
     private void doWalk(ExecutionContext executionContext, int i,
             JsonNode node, JsonNode rootNode, NodePath instanceLocation, boolean shouldValidateSchema) {
-        walkSchema(executionContext, i, this.tupleSchema.get(i), node, rootNode, instanceLocation.append(i),
-                shouldValidateSchema);
+        executionContext.evaluationPathAddLast(i);
+        try {
+            walkSchema(executionContext, this.tupleSchema.get(i), node, rootNode, instanceLocation.append(i),
+                    shouldValidateSchema);
+        } finally {
+            executionContext.evaluationPathRemoveLast();
+        }
     }
 
-    private void walkSchema(ExecutionContext executionContext, int schemaIndex, Schema walkSchema, JsonNode node, JsonNode rootNode,
+    private void walkSchema(ExecutionContext executionContext, Schema walkSchema, JsonNode node, JsonNode rootNode,
             NodePath instanceLocation, boolean shouldValidateSchema) {
         //@formatter:off
         boolean executeWalk = executionContext.getWalkConfig().getItemWalkHandler().preWalk(
@@ -167,12 +172,7 @@ public class PrefixItemsValidator extends BaseKeywordValidator {
         );
         int currentErrors = executionContext.getErrors().size();
         if (executeWalk) {
-            executionContext.evaluationPathAddLast(schemaIndex);
-            try {
-                walkSchema.walk(executionContext, node, rootNode, instanceLocation, shouldValidateSchema);
-            } finally {
-                executionContext.evaluationPathRemoveLast();
-            }
+            walkSchema.walk(executionContext, node, rootNode, instanceLocation, shouldValidateSchema);
         }
         executionContext.getWalkConfig().getItemWalkHandler().postWalk(
             executionContext,
