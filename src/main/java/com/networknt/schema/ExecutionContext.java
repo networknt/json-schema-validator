@@ -186,7 +186,7 @@ public class ExecutionContext {
     // The active schema's list, even while a keyword installs a temporary one.
     List<Error> evaluationErrors;
 
-    private final DiscriminatorMapping discriminatorMapping;
+    private DiscriminatorMapping discriminatorMapping;
 
     NodePath evaluationPath;
     final ArrayDeque<Schema> evaluationSchema = new ArrayDeque<>(64);
@@ -287,14 +287,19 @@ public class ExecutionContext {
         private final NodePath callerPath = evaluationPath;
         private final List<Error> callerErrors = errors;
         private final WalkConfig callerWalkConfig = walkConfig;
-        private final EvaluationAnnotations callerAnnotations = annotations;
+        private EvaluationAnnotations callerAnnotations = annotations;
+        private final DiscriminatorMapping callerMapping = discriminatorMapping;
         private final boolean predicate;
+        private final boolean structuredOutput;
 
         private NestedEvaluation(OutputFormat<?> format) {
             predicate = format instanceof OutputFormat.Boolean || format instanceof OutputFormat.Flag;
+            structuredOutput = format instanceof OutputFormat.List || format instanceof OutputFormat.Hierarchical;
+            // Formatted calls evaluate independent nodes at the same root instance location.
+            discriminatorMapping = new DiscriminatorMapping(new HashMap<>());
             errors = new ArrayList<>();
             failFast = null;
-            if (predicate) {
+            if (predicate || structuredOutput) {
                 annotations = null;
             }
         }
@@ -302,6 +307,15 @@ public class ExecutionContext {
         // Format only this call's errors. Publish them only after successful formatting.
         void complete() {
             checkEvaluationAborted();
+            // Structured output formats must see only this call's annotations. After
+            // formatting, publish them to the parent for unevaluated keywords and rollback.
+            if (structuredOutput && annotations != null) {
+                if (callerAnnotations == null) {
+                    callerAnnotations = annotations;
+                } else {
+                    callerAnnotations.merge(annotations);
+                }
+            }
             if (errors.isEmpty()) {
                 return;
             }
@@ -321,7 +335,8 @@ public class ExecutionContext {
         @Override
         public void close() {
             walkConfig = callerWalkConfig;
-            if (predicate) {
+            discriminatorMapping = callerMapping;
+            if (predicate || structuredOutput) {
                 annotations = callerAnnotations;
             }
             executionConfig = callerConfig;
@@ -432,6 +447,16 @@ public class ExecutionContext {
     // Successful children remain pending until their enclosing schemas have succeeded.
     private static final class EvaluationAnnotations extends Annotations {
         private final List<Annotation> pending = new ArrayList<>();
+
+        void merge(EvaluationAnnotations child) {
+            for (List<Annotation> group : child.asMap().values()) {
+                for (Annotation annotation : group) {
+                    super.put(annotation);
+                }
+            }
+            // Failed branches already invalidated and removed their pending entries.
+            pending.addAll(child.pending);
+        }
 
         @Override
         public void put(Annotation annotation) {

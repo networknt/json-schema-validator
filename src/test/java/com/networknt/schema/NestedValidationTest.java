@@ -39,9 +39,12 @@ import com.networknt.schema.dialect.Dialects;
 import com.networknt.schema.keyword.AbstractKeyword;
 import com.networknt.schema.keyword.AbstractKeywordValidator;
 import com.networknt.schema.keyword.KeywordValidator;
+import com.networknt.schema.output.OutputUnit;
 import com.networknt.schema.path.NodePath;
 import com.networknt.schema.serialization.JsonMapperFactory;
+import com.networknt.schema.walk.ItemWalkHandler;
 import com.networknt.schema.walk.KeywordWalkHandler;
+import com.networknt.schema.walk.PropertyWalkHandler;
 import com.networknt.schema.walk.WalkEvent;
 import com.networknt.schema.walk.WalkFlow;
 import com.networknt.schema.walk.WalkListener;
@@ -365,5 +368,71 @@ class NestedValidationTest {
                 () -> outer.walk(context, TextNode.valueOf("x"), true));
         assertTrue(failure.getMessage().contains("listener"));
         assertSame(original, context.getErrors());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void predicateAfterChildListenerReplacesErrorsIsIndependent(boolean property) throws Exception {
+        Schema outer = schema(property ? "{\"properties\":{\"a\":{\"minLength\":3}}}"
+                : "{\"items\":{\"minLength\":3}}");
+        Schema integer = schema("{\"type\":\"integer\"}");
+        JsonNode input = JsonMapperFactory.getInstance().readTree(property ? "{\"a\":\"x\"}" : "[\"x\"]");
+        ExecutionContext context = clearingListener();
+        List<Boolean> verdicts = new ArrayList<>();
+        WalkListener probe = new WalkListener() {
+            public WalkFlow onWalkStart(WalkEvent event) { return WalkFlow.CONTINUE; }
+            public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                verdicts.add(integer.validate(context, event.getInstanceNode(), OutputFormat.BOOLEAN));
+                verdicts.add(integer.validate(context, event.getInstanceNode(), OutputFormat.FLAG).isValid());
+            }
+        };
+        context.walkConfig(config -> config
+                .propertyWalkHandler(PropertyWalkHandler.builder().propertyWalkListener(probe).build())
+                .itemWalkHandler(ItemWalkHandler.builder().itemWalkListener(probe).build()));
+        Result result = outer.walk(context, input, true);
+        assertEquals(Arrays.asList(false, false), verdicts);
+        assertTrue(result.getErrors().isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void nestedCallsDoNotReuseDiscriminatorMappings(boolean walk) throws Exception {
+        Schema probe = SchemaRegistry.withDialect(Dialects.getOpenApi31()).getSchema(
+                "{\"discriminator\":{\"propertyName\":\"kind\",\"mapping\":{\"a\":\"#/A\",\"b\":\"#/B\"}}}");
+        JsonNode nodes = JsonMapperFactory.getInstance().readTree("[{\"kind\":\"a\"},{\"kind\":\"b\"}]");
+        ExecutionContext context = onType(event -> {
+            ExecutionContext active = event.getExecutionContext();
+            Object original = active.getDiscriminatorMapping();
+            for (JsonNode node : nodes) {
+                boolean valid = walk ? probe.walk(active, node, OutputFormat.BOOLEAN, true,
+                        (ExecutionContextCustomizer) null) : probe.validate(active, node, OutputFormat.BOOLEAN);
+                assertTrue(valid);
+                assertSame(original, active.getDiscriminatorMapping());
+            }
+            assertTrue(active.getDiscriminatorMapping().isEmpty());
+        });
+        schema("{\"type\":\"array\"}").walk(context, nodes, true);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void nestedOutputOnlyIncludesItsOwnAnnotations(boolean walk) {
+        Schema first = schema("{\"title\":\"outer\"}");
+        Schema second = schema("{\"description\":\"inner\"}");
+        for (OutputFormat<OutputUnit> format : Arrays.asList(OutputFormat.LIST, OutputFormat.HIERARCHICAL)) {
+            ExecutionContext context = onType(event -> {
+                ExecutionContext active = event.getExecutionContext();
+                JsonNode input = event.getInstanceNode();
+                first.validate(active, input, OutputFormat.RESULT);
+                OutputUnit output = walk ? second.walk(active, input, format, true, (ExecutionContextCustomizer) null)
+                        : second.validate(active, input, format);
+                String text = output.toString();
+                assertTrue(text.contains("inner"), text);
+                assertFalse(text.contains("outer"), text);
+            });
+            context.executionConfig(config -> config.annotationCollectionEnabled(true).annotationCollectionFilter(k -> true));
+            schema("{\"type\":\"string\"}").walk(context, TextNode.valueOf("x"), true);
+            assertEquals(2, context.getAnnotations().asMap().values().stream().mapToInt(List::size).sum());
+        }
     }
 }

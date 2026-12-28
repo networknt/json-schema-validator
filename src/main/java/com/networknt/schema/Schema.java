@@ -1604,8 +1604,10 @@ public class Schema implements Validator {
         List<Error> enclosingErrors = executionContext.evaluationErrors;
         int annotationMark = executionContext.annotationMark();
         boolean valid = false;
+        boolean sharesEnclosingErrors = false;
         try {
             List<Error> keywordErrors = executionContext.getErrors();
+            sharesEnclosingErrors = enclosingErrors == keywordErrors;
             executionContext.evaluationErrors = keywordErrors;
             int currentErrors = keywordErrors.size();
             for (KeywordValidator validator : validators) {
@@ -1655,7 +1657,11 @@ public class Schema implements Validator {
             throw failure;
         } finally {
             executionContext.evaluationSchema.removeLast();
-            executionContext.evaluationErrors = enclosingErrors;
+            // A child walking the same list may have replaced it through an unlimited
+            // listener. Keep that replacement visible to the enclosing walk.
+            if (!sharesEnclosingErrors) {
+                executionContext.evaluationErrors = enclosingErrors;
+            }
             executionContext.finishAnnotations(annotationMark, valid);
             executionContext.unevaluatedPropertiesPresent = unevaluatedPropertiesPresent;
             executionContext.unevaluatedItemsPresent = unevaluatedItemsPresent;

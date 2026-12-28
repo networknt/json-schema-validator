@@ -117,10 +117,10 @@ Mutable accounting belongs to `ExecutionContext`, not a cached schema, registry,
 
 Nested references, applicators, and listeners using the same context share an execution budget and retain the caller's evaluation path. A callback creating a different context starts an independent execution.
 
-Nested formatted `validate` and `walk` calls return only their own errors and restore the caller's execution configuration, walk listeners, and fail-fast setting. This applies even with both limits disabled.
+Nested formatted `validate` and `walk` calls return only their own errors and restore the caller's execution configuration, walk listeners, and fail-fast setting. Each such call has independent discriminator mappings because it can evaluate a different node at the root instance location. This applies even with both limits disabled.
 
 - Use `BOOLEAN` or `FLAG` to test a condition. The verdict is returned even when the caller is fail-fast. These checks isolate annotations and leave the enclosing schema's errors unchanged. A custom keyword that explicitly installs a private error list can still inspect the diagnostics in that list before restoring the original.
-- All other formats delegate validation. After formatting, the nested call appends its errors to the caller. A fail-fast caller stops at the first delegated error. A nested `Result.getErrors()` retains the nested list independently of later changes to the caller's errors.
+- All other formats delegate validation. Nested `LIST` and `HIERARCHICAL` output includes only annotations collected by that call. After formatting, the nested call contributes its annotations and errors to the caller. A fail-fast caller stops at the first delegated error. A nested `Result.getErrors()` retains the nested list independently of later changes to the caller's errors.
 
 Normal completion and ordinary fail-fast unwinding release accounting so a subsequent independent call gets a fresh budget. This does not change existing requirements for managing retained errors and annotations when reusing a context.
 
