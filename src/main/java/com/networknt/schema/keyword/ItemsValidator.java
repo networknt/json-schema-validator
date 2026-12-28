@@ -106,8 +106,8 @@ public class ItemsValidator extends BaseKeywordValidator {
             for (int i = this.prefixCount; i < node.size(); ++i) {
                 JsonNode n = node.get(i);
                 if (n.isNull() && defaultNode != null) {
-                    arrayNode.set(i, defaultNode);
-                    n = defaultNode;
+                    n = defaultNode.deepCopy();
+                    arrayNode.set(i, n);
                 }
                 // Walk the schema.
                 walkSchema(executionContext, this.schema, n, rootNode, instanceLocation.append(i), shouldValidateSchema);
