@@ -69,8 +69,8 @@ public class PropertyDependenciesValidator extends BaseKeywordValidator implemen
         Set<Entry<String, JsonNode>> properties = node.properties();
         for (Entry<String, JsonNode> property : properties) {
             String propertyName = property.getKey();
-            String propertyValue = property.getValue().asString();
-            if (propertyValue != null) {
+            if (property.getValue().isString()) {
+                String propertyValue = property.getValue().stringValue();
                 Map<String, Schema> propertySchemas = this.propertyDependencies.get(propertyName);
                 if (propertySchemas != null) {
                     executionContext.evaluationPathAddLast(propertyName);
