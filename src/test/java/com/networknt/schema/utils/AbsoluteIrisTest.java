@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
+import java.util.Collections;
 
 import org.junit.jupiter.api.Test;
 
@@ -45,6 +46,15 @@ class AbsoluteIrisTest {
     void iriDomain() {
         String result = AbsoluteIris.toUri(AbsoluteIri.of("https://Bücher.example"));
         assertEquals("https://xn--bcher-kva.example", result);
+    }
+
+    @Test
+    void overlongUnicodeHostFallsBackToOriginalHost() {
+        String host = String.join("", Collections.nCopies(2000, "é")) + ".example";
+        assertEquals(host, AbsoluteIris.unicodeToASCII(host));
+
+        String iri = "https://" + host + "/s.json";
+        assertEquals(URI.create(iri).toASCIIString(), AbsoluteIris.toUri(AbsoluteIri.of(iri)));
     }
 
     @Test
