@@ -1579,7 +1579,7 @@ public class Schema implements Validator {
             NodePath instanceLocation, boolean shouldValidateSchema) {
         ExecutionContext.WalkFrame parent = executionContext.walkFrame;
         boolean track = !shouldValidateSchema && node != null;
-        if (track && parent != null && parent.contains(getSchemaLocation(), instanceLocation)) {
+        if (track && parent != null && parent.contains(this, node, instanceLocation)) {
             executionContext.checkEvaluationAborted();
             return;
         }
@@ -1612,7 +1612,7 @@ public class Schema implements Validator {
         boolean sharesEnclosingErrors = false;
         try {
             if (track) {
-                executionContext.walkFrame = new ExecutionContext.WalkFrame(getSchemaLocation(), instanceLocation, parent);
+                executionContext.walkFrame = new ExecutionContext.WalkFrame(this, node, instanceLocation, parent);
             }
             List<Error> keywordErrors = executionContext.getErrors();
             sharesEnclosingErrors = enclosingErrors == keywordErrors;

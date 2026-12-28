@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
+import tools.jackson.databind.JsonNode;
 import com.networknt.schema.annotation.Annotation;
 import com.networknt.schema.annotation.Annotations;
 import com.networknt.schema.keyword.DiscriminatorState;
@@ -326,19 +327,24 @@ public class ExecutionContext {
     WalkFrame walkFrame;
 
     static final class WalkFrame {
-        private final SchemaLocation schema;
+        private final Schema schema;
+        private final JsonNode node;
         private final NodePath instance;
         private final WalkFrame parent;
 
-        WalkFrame(SchemaLocation schema, NodePath instance, WalkFrame parent) {
+        WalkFrame(Schema schema, JsonNode node, NodePath instance, WalkFrame parent) {
             this.schema = schema;
+            this.node = node;
             this.instance = instance;
             this.parent = parent;
         }
 
-        boolean contains(SchemaLocation target, NodePath location) {
+        boolean contains(Schema target, JsonNode input, NodePath location) {
+            // Anonymous schemas can share a location, and a keyword can walk
+            // decoded content at the original input's location.
             for (WalkFrame frame = this; frame != null && frame.instance.equals(location); frame = frame.parent) {
-                if (frame.schema.equals(target)) {
+                if (frame.node == input && frame.schema.getSchemaNode() == target.getSchemaNode()
+                        && frame.schema.getSchemaLocation().equals(target.getSchemaLocation())) {
                     return true;
                 }
             }

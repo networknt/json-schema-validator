@@ -45,6 +45,7 @@ import com.networknt.schema.keyword.KeywordValidator;
 import com.networknt.schema.output.OutputUnit;
 import com.networknt.schema.path.NodePath;
 import com.networknt.schema.serialization.JsonMapperFactory;
+import com.networknt.schema.walk.ApplyDefaultsStrategy;
 import com.networknt.schema.walk.ItemWalkHandler;
 import com.networknt.schema.walk.KeywordWalkHandler;
 import com.networknt.schema.walk.PropertyWalkHandler;
@@ -83,6 +84,84 @@ class NestedValidationTest {
         };
         return SchemaRegistry.withDialect(Dialect.builder("urn:test:delegate", Dialects.getDraft202012())
                 .keyword(keyword).build()).getSchema("{\"custom\":true}");
+    }
+
+    @FunctionalInterface
+    private interface CustomWalk {
+        void walk(Schema parent, ExecutionContext context, JsonNode node, NodePath path);
+    }
+
+    private static Schema withCustomWalk(CustomWalk action) {
+        AbstractKeyword keyword = new AbstractKeyword("custom") {
+            @Override
+            public KeywordValidator newValidator(SchemaLocation location, JsonNode value,
+                    Schema parent, SchemaContext schemaContext) {
+                return new AbstractKeywordValidator(this, value, location) {
+                    @Override
+                    public void validate(ExecutionContext context, JsonNode node, JsonNode root, NodePath path) {
+                    }
+
+                    @Override
+                    public void walk(ExecutionContext context, JsonNode node, JsonNode root, NodePath path,
+                            boolean validate) {
+                        action.walk(parent, context, node, path);
+                    }
+                };
+            }
+        };
+        return SchemaRegistry.withDialect(Dialect.builder("urn:test:walk", Dialects.getDraft202012())
+                .keyword(keyword).build()).getSchema("""
+                        {"type":"object","custom":true}
+                        """);
+    }
+
+    @Test
+    void customWalkMayDelegateToAnotherAnonymousSchemaAtTheSameLocation() {
+        Schema inner = schema("""
+                {"type":"object","properties":{"added":{"default":1}}}
+                """);
+        Schema outer = withCustomWalk((parent, context, node, path) -> inner.walk(context, node, node, path, false));
+        assertEquals(outer.getSchemaLocation(), inner.getSchemaLocation());
+        List<Schema> visits = new ArrayList<>();
+        ExecutionContext context = onType(event -> visits.add(event.getSchema()));
+        context.walkConfig(config -> config.applyDefaultsStrategy(
+                ApplyDefaultsStrategy.builder().applyPropertyDefaults(true).build()));
+        JsonNode input = JsonMapperFactory.getInstance().readTree("{}");
+        outer.walk(context, input, false);
+        assertEquals(List.of(outer, inner), visits);
+        assertEquals(1, input.get("added").intValue());
+    }
+
+    @Test
+    void customWalkMayDecodeContentAtTheSameLocation() {
+        Schema schema = withCustomWalk((parent, context, node, path) -> {
+            if (node.isString()) {
+                JsonNode decoded = JsonMapperFactory.getInstance().readTree(node.stringValue());
+                parent.walk(context, decoded, decoded, path, false);
+            }
+        });
+        List<JsonNode> visits = new ArrayList<>();
+        JsonNode input = StringNode.valueOf("{\"value\":1}");
+        schema.walk(onType(event -> visits.add(event.getInstanceNode())), input, false);
+        assertEquals(List.of(input, JsonMapperFactory.getInstance().readTree(input.stringValue())), visits);
+    }
+
+    @Test
+    void equalButDistinctSchemaAndInputNodesAreNotCycles() {
+        JsonNode input = JsonMapperFactory.getInstance().readTree("{}");
+        JsonNode copy = input.deepCopy();
+        Schema inner = withCustomWalk((parent, context, node, path) -> {
+            if (node == input) {
+                parent.walk(context, copy, copy, path, false);
+            }
+        });
+        Schema outer = withCustomWalk((parent, context, node, path) -> inner.walk(context, node, node, path, false));
+        List<WalkEvent> visits = new ArrayList<>();
+        outer.walk(onType(visits::add), input, false);
+        assertEquals(3, visits.size());
+        assertSame(outer, visits.get(0).getSchema());
+        assertSame(inner, visits.get(1).getSchema());
+        assertSame(copy, visits.get(2).getInstanceNode());
     }
 
     @Test
