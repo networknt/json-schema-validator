@@ -45,6 +45,8 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- `dependentSchemas` and `propertyDependencies` no longer throw a `NullPointerException` in `walk` with validation on when the instance has no value at their location, such as an optional property that is missing. `validate` already accepted these instances. [#1435](https://github.com/networknt/json-schema-validator/issues/1435)
+
 - Draft 2019-09 and Draft 2020-12 content annotations are collected only for string instances. `contentSchema` requires a string-valued sibling `contentMediaType` and preserves boolean schemas. Content is not decoded or validated in these drafts. [#1434](https://github.com/networknt/json-schema-validator/pull/1434)
 
 - `idn-email` accepts U+0085 in local parts. The default validator also accepts domains containing newer Unicode letters such as Adlam when the running JDK recognizes them, whether written directly or in Punycode. [#1472](https://github.com/networknt/json-schema-validator/issues/1472)
