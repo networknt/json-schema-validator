@@ -75,9 +75,23 @@ class ContentVocabularyTest {
         }
     }
 
-    private static Stream<Arguments> withoutSiblingMediaType() {
+    @ParameterizedTest
+    @MethodSource("modernDrafts")
+    void byteArrayPropertyCollectsStringContentAnnotations(SpecificationVersion draft) {
+        Schema schema = SchemaRegistry.withDefaultDialect(draft).getSchema("""
+                {"properties":{"payload":{"type":"string","contentEncoding":"base64",
+                  "contentMediaType":"application/json","contentSchema":{"type":"number"}}}}
+                """);
+        JsonNode instance = MAPPER.valueToTree(Map.of("payload", new byte[] { '4', '2' }));
+        Result result = schema.validate(instance, OutputFormat.RESULT, ContentVocabularyTest::enableAnnotations);
+        assertTrue(result.getErrors().isEmpty());
+        assertEquals(MAPPER.readTree(CONTENT_SCHEMA), MAPPER.valueToTree(contentAnnotations(result)));
+    }
+
+    private static Stream<Arguments> withoutStringSiblingMediaType() {
         return modernDrafts().flatMap(draft -> Stream.of(
                 "{\"contentSchema\":{\"type\":\"number\"}}",
+                "{\"contentMediaType\":42,\"contentSchema\":true}",
                 "{\"contentEncoding\":\"base64\",\"contentSchema\":{\"type\":\"number\"}}",
                 "{\"allOf\":[{\"contentMediaType\":\"application/json\"},{\"contentSchema\":{\"type\":\"number\"}}]}",
                 "{\"contentMediaType\":\"application/json\",\"allOf\":[{\"contentSchema\":{\"type\":\"number\"}}]}")
@@ -85,7 +99,7 @@ class ContentVocabularyTest {
     }
 
     @ParameterizedTest
-    @MethodSource("withoutSiblingMediaType")
+    @MethodSource("withoutStringSiblingMediaType")
     void contentSchemaRequiresMediaTypeInSameSchemaObject(SpecificationVersion draft, String data) {
         Schema schema = SchemaRegistry.withDefaultDialect(draft).getSchema(data);
         Result result = validate(schema, "\"42\"");

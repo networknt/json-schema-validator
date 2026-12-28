@@ -22,6 +22,8 @@ import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaContext;
 import com.networknt.schema.SchemaLocation;
 import com.networknt.schema.path.NodePath;
+import com.networknt.schema.utils.JsonType;
+import com.networknt.schema.utils.TypeFactory;
 
 /**
  * The content vocabulary in Draft 2019-09 and later only annotates strings.
@@ -49,14 +51,16 @@ public enum ContentAnnotationKeyword implements Keyword {
         // contentSchema is meaningful only next to contentMediaType in the same schema object.
         // Do not depend on whether the media type annotation itself is collected by the filter.
         boolean applicable = this == CONTENT_SCHEMA
-                ? parentSchema.getSchemaNode().has("contentMediaType") && (schemaNode.isObject() || schemaNode.isBoolean())
+                ? parentSchema.getSchemaNode().path("contentMediaType").isString()
+                        && (schemaNode.isObject() || schemaNode.isBoolean())
                 : schemaNode.isString();
 
         return new AbstractKeywordValidator(this, schemaNode, schemaLocation) {
             @Override
             public void validate(ExecutionContext executionContext, JsonNode node, JsonNode rootNode,
                     NodePath instanceLocation) {
-                if (applicable && node.isString()) {
+                if (applicable && TypeFactory.getValueNodeType(node,
+                        schemaContext.getSchemaRegistryConfig()) == JsonType.STRING) {
                     putSchemaNodeAnnotation(executionContext, instanceLocation);
                 }
             }
