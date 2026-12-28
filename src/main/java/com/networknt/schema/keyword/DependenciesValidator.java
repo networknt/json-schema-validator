@@ -66,8 +66,15 @@ public class DependenciesValidator extends BaseKeywordValidator implements Keywo
     }
 
     public void validate(ExecutionContext executionContext, JsonNode node, JsonNode rootNode, NodePath instanceLocation) {
-        for (Iterator<String> it = node.fieldNames(); it.hasNext(); ) {
-            String pname = it.next();
+        validate(executionContext, node, rootNode, instanceLocation, false);
+    }
+
+    private void validate(ExecutionContext executionContext, JsonNode node, JsonNode rootNode,
+            NodePath instanceLocation, boolean walk) {
+        // A child walk can add default properties to this same object.
+        Set<Map.Entry<String, JsonNode>> properties = node.properties();
+        for (Map.Entry<String, JsonNode> property : walk ? new ArrayList<>(properties) : properties) {
+            String pname = property.getKey();
             List<String> deps = propertyDeps.get(pname);
             if (deps != null && !deps.isEmpty()) {
                 for (String field : deps) {
@@ -82,10 +89,32 @@ public class DependenciesValidator extends BaseKeywordValidator implements Keywo
             if (schema != null) {
                 executionContext.evaluationPathAddLast(pname);
                 try {
-                    schema.validate(executionContext, node, rootNode, instanceLocation);
+                    if (walk) {
+                        schema.walk(executionContext, node, rootNode, instanceLocation, true);
+                    } else {
+                        schema.validate(executionContext, node, rootNode, instanceLocation);
+                    }
                 } finally {
                     executionContext.evaluationPathRemoveLast();
                 }
+            }
+        }
+    }
+
+    @Override
+    public void walk(ExecutionContext executionContext, JsonNode node, JsonNode rootNode,
+            NodePath instanceLocation, boolean shouldValidateSchema) {
+        if (shouldValidateSchema && node != null) {
+            validate(executionContext, node, rootNode, instanceLocation, true);
+            return;
+        }
+
+        for (Entry<String, Schema> dependency : schemaDeps.entrySet()) {
+            executionContext.evaluationPathAddLast(dependency.getKey());
+            try {
+                dependency.getValue().walk(executionContext, node, rootNode, instanceLocation, false);
+            } finally {
+                executionContext.evaluationPathRemoveLast();
             }
         }
     }
