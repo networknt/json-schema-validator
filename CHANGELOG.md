@@ -9,7 +9,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Breaking changes
 
-- `email` now requires ASCII. Use `idn-email` for internationalized addresses. Both formats reject non-ASCII whitespace, including non-breaking spaces.
+- `email` now requires ASCII. Use `idn-email` for internationalized addresses. Both formats reject non-ASCII whitespace, including non-breaking spaces. These checks run before any custom `EmailValidator`. To accept non-ASCII addresses under `email`, register a custom `Format`.
 - `email` and `idn-email` reject backslash escapes in unquoted local parts and require an unescaped closing quote in quoted local parts. `idn-email` also rejects Unicode domain labels that start with a combining mark, including after IDN conversion. [#1431](https://github.com/networknt/json-schema-validator/issues/1431)
 
 - Nested formatted `validate` and `walk` calls now return only their own diagnostics, even when execution limits are disabled. Nested calls isolate discriminator mappings, and `LIST` and `HIERARCHICAL` output excludes earlier annotations. Use `BOOLEAN` or `FLAG` for independent checks. Ignoring their verdict no longer fails the enclosing schema or marks its properties as evaluated. Other formats, including `RESULT`, contribute their errors to the caller and respect its fail-fast setting. See [Validation execution limits](doc/validation-execution-limits.md#nested-calls).
@@ -35,6 +35,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 - Code points added after Unicode 5.2: the bundled RFC 5892 Appendix B table predates them, so they are classified with the running JDK's Unicode data, approximating the RFC 5892 derivation. Letters, marks and digits that are stable under NFKC and case folding are accepted, such as Adlam small letters and new Cherokee capitals. Emoji, symbols, upper case, format controls, letters that fold to another letter (U+1C80) and the default-ignorable U+180F are rejected, as are Cherokee small letters.
 - Known limits:
   - Verdicts for code points newer than the JDK's Unicode version depend on the JDK. Java 8 uses Unicode 6.2 and rejects valid labels containing newer characters, including Adlam: `xn--9d6hc.example` is now rejected by `hostname` on Java 8, although the old LDH regex accepted it. Java 11 and later recognize Adlam. A Unicode 14 letter is rejected on Java 17 (Unicode 13) and accepted on Java 21.
+  - The `idn-email` leading combining mark check also depends on the JDK’s Unicode data. For example, Java 8 may accept an `xn--` label whose first decoded character is a combining mark added after Unicode 6.2.
   - The virama list stops at Unicode 16.0.
   - `idn-hostname` does not apply UTS 46 mapping.
 - With Ethlo present, `date-time` now rejects space-separated values such as `2020-01-01 12:00:00Z` and leap-second strings without an offset such as `2016-12-31T23:59:60`. Ethlo previously accepted these forms. RFC 3339 requires `T`/`t` and an explicit `Z`/`z` or signed `HH:MM` offset; callers relying on those spellings must supply the required separator/offset. The fallback already rejected both forms. (#1316)

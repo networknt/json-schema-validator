@@ -72,9 +72,8 @@ class EmailFormatTest {
     }
 
     /**
-     * Reproduces issue #1164: a leading non-breaking space (U+00A0) should make
-     * the email invalid, just like a regular leading space does, but it is
-     * currently accepted because the validator only excludes ASCII whitespace.
+     * Before the fix for #1164, a leading non-breaking space (U+00A0) was accepted
+     * because the validator excluded only ASCII whitespace.
      */
     @Test
     void emailWithLeadingNbspShouldFail() {
