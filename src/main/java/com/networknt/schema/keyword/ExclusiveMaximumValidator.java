@@ -54,8 +54,7 @@ public class ExclusiveMaximumValidator extends BaseKeywordValidator {
 
                     } else if (!node.isIntegralNumber()) {
                         BigDecimal max = new BigDecimal(maximumText);
-                        BigDecimal value = new BigDecimal(node.asString());
-                        int compare = value.compareTo(max);
+                        int compare = NumericStringValue.compareToBound(node.asString(), max);
                         return compare > 0 || compare == 0;
                     }
                     long val = node.asLong();
@@ -84,8 +83,7 @@ public class ExclusiveMaximumValidator extends BaseKeywordValidator {
                         return true;
                     }
                     final BigDecimal max = new BigDecimal(maximumText);
-                    BigDecimal value = new BigDecimal(node.asString());
-                    int compare = value.compareTo(max);
+                    int compare = NumericStringValue.compareToBound(node.asString(), max);
                     return compare > 0 || compare == 0;
                 }
 
