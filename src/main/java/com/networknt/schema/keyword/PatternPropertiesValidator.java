@@ -51,17 +51,28 @@ public class PatternPropertiesValidator extends BaseKeywordValidator {
         }
     }
 
+    @Override
     public void validate(ExecutionContext executionContext, JsonNode node, JsonNode rootNode, NodePath instanceLocation) {
-        
+        evaluate(executionContext, node, rootNode, instanceLocation, false, true);
+    }
 
-        if (!node.isObject()) {
+    @Override
+    public void walk(ExecutionContext executionContext, JsonNode node, JsonNode rootNode, NodePath instanceLocation,
+            boolean shouldValidateSchema) {
+        evaluate(executionContext, node, rootNode, instanceLocation, true, shouldValidateSchema);
+    }
+
+    private void evaluate(ExecutionContext executionContext, JsonNode node, JsonNode rootNode, NodePath instanceLocation,
+            boolean walk, boolean shouldValidateSchema) {
+        if (node == null || !node.isObject()) {
             return;
         }
         Set<String> matchedInstancePropertyNames = null;
-        Iterator<Entry<String, JsonNode>> fields = node.properties().iterator();
-        boolean collectAnnotations = hasUnevaluatedPropertiesInEvaluationPath(executionContext) || collectAnnotations(executionContext);
-        while (fields.hasNext()) {
-            Entry<String, JsonNode> field = fields.next();
+        boolean collectAnnotations = shouldValidateSchema
+                && (hasUnevaluatedPropertiesInEvaluationPath(executionContext) || collectAnnotations(executionContext));
+        // A child listener can add properties to the object being walked.
+        Set<Entry<String, JsonNode>> fields = node.properties();
+        for (Entry<String, JsonNode> field : walk ? new ArrayList<>(fields) : fields) {
             String name = field.getKey();
             JsonNode n = field.getValue();
             for (Map.Entry<String, Schema> entry : schemas.entrySet()) {
@@ -69,21 +80,23 @@ public class PatternPropertiesValidator extends BaseKeywordValidator {
                 if (executionContext.matchesRegex(patterns.get(regex), regex, name, this.schemaLocation,
                         instanceLocation)) {
                     NodePath path = instanceLocation.append(name);
-                    int currentErrors = executionContext.getErrors().size();
+                    int currentErrors = collectAnnotations ? executionContext.getErrors().size() : 0;
                     Schema schema = entry.getValue();
                     executionContext.evaluationPathAddLast(regex);
                     try {
-                        schema.validate(executionContext, n, rootNode, path);
+                        if (walk) {
+                            schema.walk(executionContext, n, rootNode, path, shouldValidateSchema);
+                        } else {
+                            schema.validate(executionContext, n, rootNode, path);
+                        }
                     } finally {
                         executionContext.evaluationPathRemoveLast();
                     }
-                    if (currentErrors == executionContext.getErrors().size()) { // No new errors
-                        if (collectAnnotations) {
-                            if (matchedInstancePropertyNames == null) {
-                                matchedInstancePropertyNames = new LinkedHashSet<>();
-                            }
-                            matchedInstancePropertyNames.add(name);
+                    if (collectAnnotations && currentErrors == executionContext.getErrors().size()) {
+                        if (matchedInstancePropertyNames == null) {
+                            matchedInstancePropertyNames = new LinkedHashSet<>();
                         }
+                        matchedInstancePropertyNames.add(name);
                     }
                 }
             }
