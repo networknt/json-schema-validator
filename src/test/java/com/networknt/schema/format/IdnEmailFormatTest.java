@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.networknt.org.apache.commons.validator.routines.EmailValidator;
 import com.networknt.schema.Error;
 import com.networknt.schema.InputFormat;
 import com.networknt.schema.Schema;
@@ -148,6 +149,7 @@ class IdnEmailFormatTest {
 
     @ParameterizedTest
     @ValueSource(strings = { "\u03b4\u03bf\u03ba\u03b9\u03bc\u03ae@\u0300\ub840.\ud14c\uc2a4\ud2b8", "user@\u0300a.example.com",
+            "user@xn--a-fgb.com", "user@xn--a-ifb.com", "user@xn--a-6xb.com", "user@xn--a-eim.com",
             "user@xn--a-ubb.com", "user@a.XN--A-UBB.com", "user@\u00ad\u0300a.com",
             "user@a.\u0300b.com", "user@a\u3002\u0300b.com" })
     void rejectsDomainLabelsStartingWithCombiningMarks(String email) {
@@ -159,6 +161,20 @@ class IdnEmailFormatTest {
             "\"a.\u0300@b\"@example.com", "user@[127.0.0.1]" })
     void acceptsCombiningMarksOutsideDomainLabelStart(String email) {
         assertTrue(validateIdnEmail(email).isEmpty(), email);
+    }
+
+    @Test
+    void customValidatorCanAcceptDomainsOutsideJdkIdnSupport() {
+        String adlam = new String(new int[] { 0x1e922, 0x1e923 }, 0, 2);
+        IdnEmailFormat format = new IdnEmailFormat(new EmailValidator(true, true) {
+            @Override
+            protected boolean isValidDomain(String domain) {
+                return domain.startsWith(adlam + ".");
+            }
+        });
+        assertTrue(format.matches(null, "user@" + adlam + ".com"));
+        assertFalse(format.matches(null, "user@" + adlam + ".xn--a-fgb.com"));
+        assertFalse(format.matches(null, "user@example.com"));
     }
 
     @Test
