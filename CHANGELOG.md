@@ -8,6 +8,8 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Breaking changes
 
+- `email` and `idn-email` reject backslash escapes in unquoted local parts and require an unescaped closing quote in quoted local parts. `idn-email` also rejects Unicode domain labels that start with a combining mark, including after IDN conversion. [#1431](https://github.com/networknt/json-schema-validator/issues/1431)
+
 - Nested formatted `validate` and `walk` calls now return only their own diagnostics, even when execution limits are disabled. Nested calls isolate discriminator mappings, and `LIST` and `HIERARCHICAL` output excludes earlier annotations. Use `BOOLEAN` or `FLAG` for independent checks. Ignoring their verdict no longer fails the enclosing schema or marks its properties as evaluated. Other formats, including `RESULT`, contribute their errors to the caller and respect its fail-fast setting. See [Validation execution limits](doc/validation-execution-limits.md#nested-calls). [#1467](https://github.com/networknt/json-schema-validator/issues/1467)
 
 - Relative `$ref` and `$id` values now resolve against the base directory even for single-segment bases. For example, `/main.json` plus `child.json` gives `/child.json` instead of `/main.json/child.json`. A root-relative reference such as `/child.json` also stays at the root when the base is `dir/main.json`. A query-only reference keeps the base path, so `?v=2` against `https://b.com/d/x.json?v=1` gives `https://b.com/d/x.json?v=2` instead of `https://b.com/d/?v=2`. Slashes and dot segments in queries and fragments no longer affect the path. Sibling references preserve the base directory as written. Only a `..` that reaches a dot segment in the base directory resolves it. A final `.` or `..` keeps the trailing slash. Update resource map keys and ID mappings that relied on the previous results. [#1463](https://github.com/networknt/json-schema-validator/issues/1463)
@@ -71,6 +73,8 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 - `RequiredValidator.getFieldKeyword`. It is still called only while the `readOnly` or `writeOnly` execution policy is in force and a required property is missing. On the first such validation the keyword values of every required property are resolved and cached, so an override runs once per validator instead of on every validation. It will be replaced by a lookup that cannot be overridden. [#1376](https://github.com/networknt/json-schema-validator/pull/1376)
 
 ### Fixed
+
+- `email` and `idn-email` accept dotted-decimal IPv4-looking domains without brackets, following the JSON Schema Test Suite. Bracketed address literal validation is unchanged. [#1431](https://github.com/networknt/json-schema-validator/issues/1431)
 
 - Nested `validate` and `walk` calls using the same execution context now preserve the caller's evaluation path even when execution limits and fail-fast are disabled. [#1388](https://github.com/networknt/json-schema-validator/pull/1388)
 - Validation and validating walks now mark annotations from failed schemas as dropped at descendant properties and array items. For example, only matching `oneOf` and `anyOf` branches contribute valid child annotations. [#1438](https://github.com/networknt/json-schema-validator/issues/1438)

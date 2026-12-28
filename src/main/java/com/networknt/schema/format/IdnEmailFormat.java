@@ -16,14 +16,20 @@
 
 package com.networknt.schema.format;
 
+import java.net.IDN;
+import java.util.regex.Pattern;
+
 import com.networknt.org.apache.commons.validator.routines.EmailValidator;
 import com.networknt.schema.ExecutionContext;
+import com.networknt.schema.utils.RFC5892;
 import com.networknt.schema.utils.Strings;
 
 /**
  * Format for idn-email.
  */
 public class IdnEmailFormat implements Format {
+    private static final Pattern LABEL_SEPARATOR = Pattern.compile("[.\u3002\uff0e\uff61]");
+
     private final EmailValidator emailValidator;
 
     public IdnEmailFormat() {
@@ -36,10 +42,30 @@ public class IdnEmailFormat implements Format {
 
     @Override
     public boolean matches(ExecutionContext executionContext, String value) {
-        if (Strings.containsNonAsciiWhitespace(value)) {
+        if (Strings.containsNonAsciiWhitespace(value) || !this.emailValidator.isValid(value)) {
             return false;
         }
-        return this.emailValidator.isValid(value);
+        String domain = value.substring(value.lastIndexOf('@') + 1);
+        if (!domain.contains("--") && domain.chars().allMatch(ch -> ch <= 0x7f)) {
+            return true;
+        }
+        for (String label : LABEL_SEPARATOR.split(domain)) {
+            if (RFC5892.startsWithCombiningMark(label)) {
+                return false;
+            }
+            if (label.chars().anyMatch(ch -> ch > 0x7f)) {
+                // Name preparation can remove a leading soft hyphen and expose a mark.
+                // Decode the resulting A-label independently of the JDK's IDNA version.
+                try {
+                    if (RFC5892.startsWithCombiningMark(IDN.toASCII(label))) {
+                        return false;
+                    }
+                } catch (IllegalArgumentException unsupportedLabel) {
+                    // The configured validator may support labels outside the JDK's repertoire.
+                }
+            }
+        }
+        return true;
     }
 
     @Override

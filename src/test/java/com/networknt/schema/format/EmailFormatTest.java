@@ -154,4 +154,35 @@ class EmailFormatTest {
     void untaggedIpv4AddressLiteralShouldPass(String email) {
         assertTrue(validateEmail(email).isEmpty());
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "test@255.255.255.255", "test@127.0.0.1", "test@[127.0.0.1]", "test@123.com" })
+    void acceptsIpv4LookingDomainsAndAddressLiterals(String email) {
+        assertTrue(validateEmail(email).isEmpty(), email);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "test@[127.0.0.256]", "test@[127.0.0.1", "test@a[127.0.0.1]", "test@127..0.1", "test@127.0.0.1." })
+    void rejectsMalformedDomainsAndAddressLiterals(String email) {
+        assertFalse(validateEmail(email).isEmpty(), email);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "test\\@test@iana.org", "test\\a@iana.org", "test\\.@iana.org" })
+    void rejectsUnquotedEscapes(String email) {
+        assertFalse(validateEmail(email).isEmpty(), email);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\"test\\@test\"@iana.org", "\"test\\a\"@iana.org", "\"test\\\\\"@iana.org" })
+    void acceptsQuotedPairs(String email) {
+        assertTrue(validateEmail(email).isEmpty(), email);
+    }
+
+    @Test
+    void quotedPairCannotConsumeTheClosingQuote() {
+        assertFalse(validateEmail("\"test\\\"@iana.org").isEmpty());
+        assertTrue(validateEmail("\"test\\\"\"@iana.org").isEmpty());
+        assertTrue(validateEmail("\"test\\\\\"@iana.org").isEmpty());
+    }
 }

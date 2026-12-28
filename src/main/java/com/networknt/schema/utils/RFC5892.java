@@ -366,6 +366,22 @@ public class RFC5892 {
         return value.regionMatches(true, 0, ACE_PREFIX, 0, ACE_PREFIX_LENGTH);
     }
 
+    /**
+     * Checks the leading-mark rule of RFC 5891 section 4.2.3.2 independently
+     * of other label restrictions, including for Punycode labels.
+     *
+     * @param label a single domain label
+     * @return whether the plain or decoded label starts with a combining mark
+     */
+    public static boolean startsWithCombiningMark(String label) {
+        // Bound the quadratic decoder just as in isValidALabel.
+        if (isACE(label) && label.length() <= MAX_LABEL_LENGTH) {
+            String unicode = toUnicode(label);
+            return unicode != null && isCombiningMark(unicode.codePointAt(0));
+        }
+        return !label.isEmpty() && isCombiningMark(label.codePointAt(0));
+    }
+
     private static boolean isCombiningMark(int codepoint) {
         switch (getType(codepoint)) {
             case NON_SPACING_MARK:
