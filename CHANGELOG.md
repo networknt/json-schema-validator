@@ -45,6 +45,8 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- Draft 2019-09 and Draft 2020-12 content annotations are collected only for string instances. `contentSchema` requires a string-valued sibling `contentMediaType` and preserves boolean schemas. Content is not decoded or validated in these drafts. [#1434](https://github.com/networknt/json-schema-validator/pull/1434)
+
 - `idn-email` accepts U+0085 in local parts. The default validator also accepts domains containing newer Unicode letters such as Adlam when the running JDK recognizes them, whether written directly or in Punycode. [#1472](https://github.com/networknt/json-schema-validator/issues/1472)
 
 - `email` and `idn-email` accept dotted-decimal IPv4-looking domains without brackets, following the JSON Schema Test Suite. Bracketed address literal validation is unchanged. [#1431](https://github.com/networknt/json-schema-validator/issues/1431)
