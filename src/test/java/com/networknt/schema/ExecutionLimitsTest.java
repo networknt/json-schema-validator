@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -100,6 +101,7 @@ class ExecutionLimitsTest {
     private static void assertUnwound(ExecutionContext context, List<Error> parentErrors) {
         assertTrue(context.getEvaluationSchema().isEmpty());
         assertTrue(context.getEvaluationSchemaPath().isEmpty());
+        assertNull(context.walkFrame);
         assertEquals(ROOT, context.getEvaluationPath());
         if (context.isEvaluationAborted()) {
             assertSame(context.getEvaluationAbort(), assertThrows(ValidationLimitExceededException.class, context::getErrors));
@@ -500,21 +502,49 @@ class ExecutionLimitsTest {
 
     @ParameterizedTest
     @MethodSource("recursiveReferences")
-    void narrowReferencesStopAtDepthInValidationAndWalk(SpecificationVersion version, String text) {
+    void narrowReferencesStopAtDepthInValidationAndValidatingWalk(SpecificationVersion version, String text) {
         Schema schema = SchemaRegistry.withDefaultDialect(version).getSchema(text);
-        for (int mode = 0; mode < 3; mode++) {
+        for (boolean walk : new boolean[] { false, true }) {
             ExecutionContext context = context(Long.MAX_VALUE, 8);
             List<Error> errors = context.getErrors();
-            int selectedMode = mode;
             ValidationLimitExceededException failure = assertThrows(ValidationLimitExceededException.class, () -> {
-                if (selectedMode == 0) schema.validate(context, node("1"));
-                else schema.walk(context, node("1"), node("1"), ROOT, selectedMode == 1);
+                if (walk) schema.walk(context, node("1"), node("1"), ROOT, true);
+                else schema.validate(context, node("1"));
             });
             assertEquals(LimitKind.EVALUATION_DEPTH, failure.getLimitKind());
             assertEquals(8, failure.getActiveDepth());
             assertNotNull(failure.getSchemaLocation());
             assertUnwound(context, errors);
         }
+    }
+
+    @ParameterizedTest
+    @MethodSource("recursiveReferences")
+    void nonValidatingWalkStopsSameLocationCyclesBeforeDepthLimit(SpecificationVersion version, String text) {
+        Schema schema = SchemaRegistry.withDefaultDialect(version).getSchema(text);
+        ExecutionContext context = context(Long.MAX_VALUE, 8);
+        JsonNode input = node("1");
+        schema.walk(context, input, input, ROOT, false);
+        assertFalse(context.isEvaluationAborted());
+        assertUnwound(context, context.getErrors());
+    }
+
+    @Test
+    void nonValidatingWalkStillLimitsRecursionAtDistinctLocations() {
+        Schema schema = schema("""
+                {"properties":{"child":{"$ref":"#"}}}
+                """);
+        JsonNode input = node("""
+                {"child":{"child":{}}}
+                """);
+        ExecutionContext context = context(Long.MAX_VALUE, 4);
+        List<Error> errors = context.getErrors();
+        ValidationLimitExceededException failure = assertThrows(ValidationLimitExceededException.class,
+                () -> schema.walk(context, input, input, ROOT, false));
+        assertEquals(LimitKind.EVALUATION_DEPTH, failure.getLimitKind());
+        assertEquals(4, failure.getActiveDepth());
+        assertEquals("/child/child", failure.getInstanceLocation().toString());
+        assertUnwound(context, errors);
     }
 
     @Test
