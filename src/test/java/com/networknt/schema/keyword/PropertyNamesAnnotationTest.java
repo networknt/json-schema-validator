@@ -16,15 +16,20 @@
 package com.networknt.schema.keyword;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.stream.Stream;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import com.networknt.schema.ExecutionConfig;
 import com.networknt.schema.ExecutionContext;
 import com.networknt.schema.InputFormat;
 import com.networknt.schema.OutputFormat;
@@ -32,6 +37,11 @@ import com.networknt.schema.Result;
 import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.SpecificationVersion;
+import com.networknt.schema.annotation.Annotation;
+import com.networknt.schema.annotation.Annotations;
+import com.networknt.schema.dialect.Dialect;
+import com.networknt.schema.dialect.Dialects;
+import com.networknt.schema.format.Format;
 
 class PropertyNamesAnnotationTest {
     private static Stream<Arguments> cases() {
@@ -74,12 +84,93 @@ class PropertyNamesAnnotationTest {
         assertEquals(1, result.getErrors().size());
         assertEquals("propertyNames", result.getErrors().get(0).getKeyword());
         assertEquals("foo", result.getErrors().get(0).getProperty());
+        assertTrue(result.getExecutionContext().getAnnotations().asMap().isEmpty());
         assertTrue(result.getExecutionContext().getExecutionConfig().isAnnotationCollectionEnabled());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void customFormatSeesOriginalExecutionConfig(boolean walk) {
+        class NameConfig extends ExecutionConfig {
+            final String allowedName;
+
+            NameConfig(String allowedName) {
+                super(ExecutionConfig.builder().annotationCollectionEnabled(true).annotationCollectionFilter(k -> true)
+                        .formatAssertionsEnabled(true));
+                this.allowedName = allowedName;
+            }
+        }
+        NameConfig config = new NameConfig("foo");
+        Dialect dialect = Dialect.builder("urn:test:property-names", Dialects.getDraft202012())
+                .format(new Format() {
+                    @Override
+                    public String getName() {
+                        return "allowed-name";
+                    }
+
+                    @Override
+                    public boolean matches(ExecutionContext context, String value) {
+                        assertSame(config, context.getExecutionConfig());
+                        return ((NameConfig) context.getExecutionConfig()).allowedName.equals(value);
+                    }
+                }).build();
+        Schema schema = SchemaRegistry.withDialect(dialect).getSchema("""
+                {"propertyNames":{"format":"allowed-name"}}
+                """);
+        ExecutionContext context = new ExecutionContext(config);
+        Result result = evaluate(schema, context, "{\"foo\":42,\"bar\":true}", walk);
+        assertEquals(1, result.getErrors().size());
+        assertEquals("bar", result.getErrors().get(0).getProperty());
+        assertSame(config, context.getExecutionConfig());
+        assertTrue(context.getAnnotations().asMap().isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void containsAnnotationsForNamesStayIsolatedEvenWhenRequiredForEvaluation(boolean walk) {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema("""
+                {"propertyNames":{"contains":true,"minContains":1,"maxContains":2,"unevaluatedItems":false},
+                 "properties":{"foo":{"title":"value"}}}
+                """);
+        for (boolean collect : List.of(false, true)) {
+            ExecutionContext context = schema.createExecutionContext();
+            context.executionConfig(c -> c.annotationCollectionEnabled(collect).annotationCollectionFilter(k -> true));
+            Result result = evaluate(schema, context, "{\"foo\":42}", walk);
+            assertTrue(result.getErrors().isEmpty());
+            List<String> keywords = context.getAnnotations().asMap().values().stream().flatMap(List::stream)
+                    .filter(a -> "/foo".equals(a.getInstanceLocation().toString()))
+                    .map(Annotation::getKeyword).toList();
+            assertEquals(collect ? List.of("title") : List.of(), keywords);
+        }
+    }
+
+    @Test
+    void restoresCallerAnnotationsWhenNameEvaluationThrows() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema("""
+                {"propertyNames":{"title":"name"}}
+                """);
+        ExecutionContext context = schema.createExecutionContext();
+        Annotations caller = context.getAnnotations();
+        IllegalStateException failure = new IllegalStateException("annotation filter failed");
+        context.executionConfig(c -> c.annotationCollectionEnabled(true).annotationCollectionFilter(keyword -> {
+            if ("title".equals(keyword)) {
+                throw failure;
+            }
+            return true;
+        }));
+
+        assertSame(failure, assertThrows(IllegalStateException.class,
+                () -> evaluate(schema, context, "{\"foo\":42}", false)));
+        assertSame(caller, context.getAnnotations());
     }
 
     private static Result evaluate(Schema schema, String input, boolean walk) {
         ExecutionContext context = schema.createExecutionContext();
         context.executionConfig(c -> c.annotationCollectionEnabled(true).annotationCollectionFilter(k -> true));
+        return evaluate(schema, context, input, walk);
+    }
+
+    private static Result evaluate(Schema schema, ExecutionContext context, String input, boolean walk) {
         return walk ? schema.walk(context, input, InputFormat.JSON, OutputFormat.RESULT, true)
                 : schema.validate(context, input, InputFormat.JSON, OutputFormat.RESULT);
     }
