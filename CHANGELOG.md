@@ -77,6 +77,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- Walk listeners now receive the dependency name in the evaluation path under `dependentSchemas` when validation is disabled or the instance value is missing. [#1481](https://github.com/networknt/json-schema-validator/issues/1481)
 - `SchemaRegistryConfig` now copies keyword strictness settings. Changing a copied configuration, reusing a builder or modifying a map passed to `strict(Map)` no longer changes previously built configurations. [#1482](https://github.com/networknt/json-schema-validator/issues/1482)
 - `idn-email` accepts U+0085 in local parts. The default validator also accepts domains containing newer Unicode letters such as Adlam when the running JDK recognizes them, whether written directly or in Punycode. [#1472](https://github.com/networknt/json-schema-validator/issues/1472)
 

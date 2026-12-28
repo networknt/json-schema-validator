@@ -81,8 +81,13 @@ public class DependentSchemas extends BaseKeywordValidator {
             validate(executionContext, node, rootNode, instanceLocation, true);
             return;
         }
-        for (Schema schema : this.schemaDependencies.values()) {
-            schema.walk(executionContext, node, rootNode, instanceLocation, false);
+        for (Map.Entry<String, Schema> dependency : this.schemaDependencies.entrySet()) {
+            executionContext.evaluationPathAddLast(dependency.getKey());
+            try {
+                dependency.getValue().walk(executionContext, node, rootNode, instanceLocation, false);
+            } finally {
+                executionContext.evaluationPathRemoveLast();
+            }
         }
     }
 
