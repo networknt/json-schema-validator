@@ -12,6 +12,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- With `typeLoose` enabled, `maximum`, `minimum`, `exclusiveMaximum` and `exclusiveMinimum` now compare numeric strings such as `"1e99999999999"` without throwing `NumberFormatException` or rounding tiny values to zero.
 - Walk each matching `patternProperties` schema so child keyword listeners run and configured defaults apply to matching values, with or without validation.
 - Allow child listeners to add properties during `additionalProperties` walks without interrupting traversal of the original properties.
 - With an integer bound and `"type": "integer"`, or a `type` array that lists `integer`, `maximum`, `minimum`, `exclusiveMaximum` and `exclusiveMinimum` now compare a fractional number exactly instead of truncating it. With `["integer", "number"]`, `5.5` no longer passes `"maximum": 5`; with `"type": "integer"` it now reports `maximum` in addition to `type`. A floating-point value outside the `long` range, such as `1e20`, gets a normal result instead of throwing `JsonNodeException`.

@@ -25,6 +25,15 @@ import org.junit.jupiter.api.Test;
 
 class NumericStringValueTest {
     @Test
+    void comparesSignificantDigitsWhenTheExponentExceedsIntegerRange() {
+        BigDecimal bound = new BigDecimal("12.3e2147483647");
+        assertEquals(0, NumericStringValue.compareToBound("1.230e2147483648", bound));
+        assertTrue(NumericStringValue.compareToBound("1.229e2147483648", bound) < 0);
+        assertTrue(NumericStringValue.compareToBound("1.2301e2147483648", bound) > 0);
+        assertTrue(NumericStringValue.compareToBound("-1.2301e2147483648", bound.negate()) < 0);
+    }
+
+    @Test
     void decimalComparisonAgreesWithBigDecimalAcrossSpellings() {
         Random random = new Random(1349);
         int count = 1000;
