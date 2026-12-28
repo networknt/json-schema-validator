@@ -127,6 +127,29 @@ class AnnotationScopeTest {
         assertEquals("discarded", titles.stream().filter(a -> !a.isValid()).findFirst().orElseThrow().getValue());
     }
 
+    @ParameterizedTest(name = "fail-fast drops a child title, walk={0}")
+    @ValueSource(booleans = {false, true})
+    void failFastStillDropsPreviouslyCollectedDescendantAnnotations(boolean walk) {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema("""
+                {"properties":{"foo":{"title":"child"}},"required":["missing","alsoMissing"]}
+                """);
+        JsonNode instance = JsonMapperFactory.getInstance().readTree("{\"foo\":42}");
+        ExecutionContext context = schema.createExecutionContext();
+        context.executionConfig(c -> c.annotationCollectionEnabled(true).annotationCollectionFilter(k -> true)
+                .failFast(true));
+
+        Result result = walk ? schema.walk(context, instance, true)
+                : schema.validate(context, instance, OutputFormat.RESULT);
+        assertEquals(List.of("required"), result.getErrors().stream().map(Error::getKeyword).toList());
+        var titles = context.getAnnotations().asMap().values().stream()
+                .flatMap(List::stream).filter(a -> "title".equals(a.getKeyword())).toList();
+        assertEquals(1, titles.size());
+        Annotation child = titles.get(0);
+        assertEquals("/foo", child.getInstanceLocation().toString());
+        assertEquals("child", child.getValue());
+        assertFalse(child.isValid());
+    }
+
     @Test
     void droppedAnnotationsRemainInListOutput() {
         Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema("""
