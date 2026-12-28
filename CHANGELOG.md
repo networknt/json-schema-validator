@@ -45,6 +45,8 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- Walk each matching `patternProperties` schema so child keyword listeners run and configured defaults apply to matching values, with or without validation. Evaluation paths retain the pattern even when a child schema declares its own `$id`. [#1518](https://github.com/networknt/json-schema-validator/pull/1518)
+- Allow child listeners to add properties during `additionalProperties` walks without interrupting traversal of the original properties. [#1518](https://github.com/networknt/json-schema-validator/pull/1518)
 - Walk schema-valued legacy `dependencies` with the dependency name in listener evaluation paths, including when validation is disabled or an optional property is missing. With property defaults enabled, these walks now apply defaults to the input object. A non-validating walk applies them even when the triggering property is absent.
 - Prevent dependency walks from failing when defaults add properties during traversal. Non-validating walks now stop reference cycles at the same instance location while still visiting recursive child properties. [#1507](https://github.com/networknt/json-schema-validator/pull/1507)
 - With `"type": "integer"` and integer bounds, `maximum`, `minimum`, `exclusiveMaximum` and `exclusiveMinimum` now compare fractional values without truncation. For example, `-5.5` still fails the integer type check but no longer fails `exclusiveMaximum: -5`. [#1508](https://github.com/networknt/json-schema-validator/pull/1508)
