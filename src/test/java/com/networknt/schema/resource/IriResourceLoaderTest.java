@@ -16,6 +16,7 @@
 package com.networknt.schema.resource;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -23,12 +24,15 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.InetSocketAddress;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import com.networknt.schema.AbsoluteIri;
+import com.sun.net.httpserver.HttpServer;
 
 /**
  * Tests for URI schema Loader.
@@ -49,6 +53,25 @@ class IriResourceLoaderTest {
             String result = new BufferedReader(new InputStreamReader(inputStream)).lines()
                     .collect(Collectors.joining("\n"));
             assertNotNull(result);
+        }
+    }
+
+    @Test
+    void sendsQueryUnchanged() throws IOException {
+        AtomicReference<String> request = new AtomicReference<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            request.set(exchange.getRequestURI().toASCIIString());
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+        });
+        server.start();
+        String target = "/s.json?sig=abc%3D&token=x==";
+        AbsoluteIri iri = AbsoluteIri.of("http://127.0.0.1:" + server.getAddress().getPort() + target);
+        try (InputStream stream = new IriResourceLoader().getResource(iri).getInputStream()) {
+            assertEquals(target, request.get());
+        } finally {
+            server.stop(0);
         }
     }
 
