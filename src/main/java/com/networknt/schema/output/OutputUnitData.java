@@ -55,7 +55,6 @@ public class OutputUnitData {
         return error.getMessage();
     }
 
-    @SuppressWarnings("unchecked")
     public static OutputUnitData from(List<Error> validationErrors, ExecutionContext executionContext,
             Function<Error, Object> errorMapper) {
         OutputUnitData data = new OutputUnitData();
@@ -65,28 +64,23 @@ public class OutputUnitData {
         Map<OutputUnitKey, Map<String, Object>> annotations = data.annotations;
         Map<OutputUnitKey, Map<String, Object>> droppedAnnotations = data.droppedAnnotations;
 
+        // A mapper can itself return a list or null, so group results independently of their type.
+        Map<OutputUnitKey, Map<String, List<Object>>> groupedErrors = new LinkedHashMap<>();
         for (Error error : validationErrors) {
             SchemaLocation assertionSchemaLocation = new SchemaLocation(error.getSchemaLocation().getAbsoluteIri(),
                     error.getSchemaLocation().getFragment().getParent());
             OutputUnitKey key = new OutputUnitKey(error.getEvaluationPath().getParent(),
                     assertionSchemaLocation, error.getInstanceLocation());
             valid.put(key, false);
-            Map<String, Object> errorMap = errors.computeIfAbsent(key, k -> new LinkedHashMap<>());
-            Object value = errorMap.get(error.getKeyword());
-            if (value == null) {
-                errorMap.put(error.getKeyword(), errorMapper.apply(error));
-            } else {
-                // Existing error, make it into a list
-                if (value instanceof List) {
-                    ((List<Object>) value).add(errorMapper.apply(error));
-                } else {
-                    List<Object> values = new ArrayList<>();
-                    values.add(value.toString());
-                    values.add(errorMapper.apply(error));
-                    errorMap.put(error.getKeyword(), values);
-                }
-            }
+            groupedErrors.computeIfAbsent(key, k -> new LinkedHashMap<>())
+                    .computeIfAbsent(error.getKeyword(), k -> new ArrayList<>(1))
+                    .add(errorMapper.apply(error));
         }
+        groupedErrors.forEach((key, byKeyword) -> {
+            Map<String, Object> errorMap = new LinkedHashMap<>();
+            byKeyword.forEach((keyword, values) -> errorMap.put(keyword, values.size() == 1 ? values.get(0) : values));
+            errors.put(key, errorMap);
+        });
 
         for (List<Annotation> annotationsResult : executionContext.getAnnotations().asMap().values()) {
             for (Annotation annotation : annotationsResult) {
