@@ -3,6 +3,8 @@ package com.networknt.schema;
 import org.junit.jupiter.api.DynamicContainer;
 import org.junit.jupiter.api.DynamicNode;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -17,6 +19,7 @@ import com.networknt.schema.walk.WalkEvent;
 import com.networknt.schema.walk.WalkFlow;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -116,6 +119,35 @@ class PrefixItemsValidatorTest extends AbstractJsonSchemaTestSuite {
         assertEquals("[\"x\",1,1,2]", message.getInstanceNode().toString());
         assertEquals(": index '2' is not defined in the schema and the schema does not allow additional items", message.toString());
         assertNull(message.getProperty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void itemListenersSeeIndexForPresentAndMissingItems(boolean validate) {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"string\"}]}");
+        List<String> startPaths = new ArrayList<>();
+        List<String> endPaths = new ArrayList<>();
+        ItemWalkHandler handler = ItemWalkHandler.builder().itemWalkListener(new WalkListener() {
+            @Override
+            public WalkFlow onWalkStart(WalkEvent event) {
+                startPaths.add(event.getEvaluationPath().toString());
+                return WalkFlow.CONTINUE;
+            }
+
+            @Override
+            public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                endPaths.add(event.getEvaluationPath().toString());
+            }
+        }).build();
+        WalkConfig config = WalkConfig.builder().itemWalkHandler(handler).build();
+
+        Result result = schema.walk("[\"a\"]", InputFormat.JSON, validate, context -> context.setWalkConfig(config));
+
+        assertTrue(result.getErrors().isEmpty());
+        List<String> expected = Arrays.asList("/prefixItems/0", "/prefixItems/1");
+        assertEquals(expected, startPaths);
+        assertEquals(expected, endPaths);
     }
 
     @Test
