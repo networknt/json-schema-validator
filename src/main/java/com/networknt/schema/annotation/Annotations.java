@@ -44,6 +44,10 @@ public class Annotations {
      * Gets the annotations.
      * <p>
      * instancePath to annotation
+     * <p>
+     * Use {@link #put(Annotation)} to add annotations during schema evaluation.
+     * Adding directly to the returned map or its lists bypasses tracking of
+     * annotations that must be dropped when an evaluation fails.
      * 
      * @return the annotations
      */
