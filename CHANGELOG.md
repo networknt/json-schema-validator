@@ -77,7 +77,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
-- The `LIST` and `HIERARCHICAL` output formats now preserve the result of a custom error mapper for the first of several errors with the same keyword.
+- When several errors share a keyword, the `LIST` and `HIERARCHICAL` output formats now keep each custom error mapper result as a separate value in error order. The first result is no longer converted to a string. Lists stay intact, and `null` values keep their positions, even when the first result is `null`.
 - The `duration` format error message now asks for a valid duration in both strict and lax modes. It no longer describes every rejected value as invalid ISO 8601. Validation rules and the `format.duration` message key are unchanged. [#1458](https://github.com/networknt/json-schema-validator/issues/1458)
 - Schema URLs now preserve valid query escapes, literal plus signs, repeated or trailing equals signs and empty parameters. Spaces are encoded as `%20`. Internationalized hosts are converted to ASCII even when a port is present or the path or query contains a colon. These changes can alter the URL requested by `IriResourceLoader`. [#1495](https://github.com/networknt/json-schema-validator/issues/1495)
 - Schema IRI conversion now falls back to the original host when the JDK cannot convert an overlong Unicode label, avoiding an unexpected `RuntimeException` on JDK 25. [#1477](https://github.com/networknt/json-schema-validator/issues/1477)
