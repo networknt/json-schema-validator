@@ -614,6 +614,25 @@ public class ExecutionContext {
         }
     }
 
+    /**
+     * Runs an evaluation with its own annotation store and discards its annotations
+     * on return or failure. Configuration and error handling remain unchanged.
+     * Use this for synthetic instances such as property names whose annotations
+     * must stay separate from the value at the same instance location.
+     *
+     * @param evaluation the evaluation to run synchronously
+     */
+    public void withIsolatedAnnotations(Runnable evaluation) {
+        checkEvaluationAborted();
+        EvaluationAnnotations callerAnnotations = annotations;
+        annotations = null;
+        try {
+            evaluation.run();
+        } finally {
+            annotations = callerAnnotations;
+        }
+    }
+
     public Annotations getAnnotations() {
         checkEvaluationAborted();
         if (this.annotations == null) {
