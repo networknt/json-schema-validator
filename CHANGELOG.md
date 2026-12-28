@@ -8,6 +8,9 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Breaking changes
 
+- `email` and `idn-email` reject ASCII controls in quoted local parts and allow only printable ASCII after a backslash. The 64-octet local-part limit now counts UTF-8 bytes, including quotes and escapes. [#1472](https://github.com/networknt/json-schema-validator/issues/1472)
+- The default `idn-email` validator checks internationalized domains with the same IDNA rules as `idn-hostname` after lowercasing and NFC normalization. It rejects invalid `xn--` labels, trailing label separators and dot look-alikes such as U+FE52. Custom email validators retain their domain policy. [#1472](https://github.com/networknt/json-schema-validator/issues/1472)
+
 - `email` and `idn-email` reject backslash escapes in unquoted local parts and require an unescaped closing quote in quoted local parts. `idn-email` also rejects Unicode domain labels that start with a combining mark, including after IDN conversion. [#1431](https://github.com/networknt/json-schema-validator/issues/1431)
 
 - Nested formatted `validate` and `walk` calls now return only their own diagnostics, even when execution limits are disabled. Nested calls isolate discriminator mappings, and `LIST` and `HIERARCHICAL` output excludes earlier annotations. Use `BOOLEAN` or `FLAG` for independent checks. Ignoring their verdict no longer fails the enclosing schema or marks its properties as evaluated. Other formats, including `RESULT`, contribute their errors to the caller and respect its fail-fast setting. See [Validation execution limits](doc/validation-execution-limits.md#nested-calls). [#1467](https://github.com/networknt/json-schema-validator/issues/1467)
@@ -73,6 +76,8 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 - `RequiredValidator.getFieldKeyword`. It is still called only while the `readOnly` or `writeOnly` execution policy is in force and a required property is missing. On the first such validation the keyword values of every required property are resolved and cached, so an override runs once per validator instead of on every validation. It will be replaced by a lookup that cannot be overridden. [#1376](https://github.com/networknt/json-schema-validator/pull/1376)
 
 ### Fixed
+
+- `idn-email` accepts U+0085 in local parts. The default validator also accepts domains containing newer Unicode letters such as Adlam when the running JDK recognizes them, whether written directly or in Punycode. [#1472](https://github.com/networknt/json-schema-validator/issues/1472)
 
 - `email` and `idn-email` accept dotted-decimal IPv4-looking domains without brackets, following the JSON Schema Test Suite. Bracketed address literal validation is unchanged. [#1431](https://github.com/networknt/json-schema-validator/issues/1431)
 

@@ -17,6 +17,8 @@
 package com.networknt.schema.format;
 
 import java.net.IDN;
+import java.text.Normalizer;
+import java.util.Locale;
 import java.util.regex.Pattern;
 
 import com.networknt.org.apache.commons.validator.routines.EmailValidator;
@@ -30,10 +32,37 @@ import com.networknt.schema.utils.Strings;
 public class IdnEmailFormat implements Format {
     private static final Pattern LABEL_SEPARATOR = Pattern.compile("[.\u3002\uff0e\uff61]");
 
+    // A plain ASCII label may contain "--" without having the ACE prefix.
+    private static final Pattern INTERNATIONAL_DOMAIN = Pattern.compile("[^\\x00-\\x7f]|(?:^|\\.)xn--", Pattern.CASE_INSENSITIVE);
+
+    private static final class IdnEmailValidator extends IPv6AwareEmailValidator {
+        private static final long serialVersionUID = 1L;
+
+        private IdnEmailValidator() {
+            super(true, true);
+        }
+
+        @Override
+        protected boolean isValidDomain(String domain) {
+            if (domain.startsWith("[") || isPlainAscii(domain)) {
+                return super.isValidDomain(domain);
+            }
+            // Accept decomposed input without compatibility-mapping look-alikes into dots.
+            String normalized = Normalizer.normalize(domain.toLowerCase(Locale.ROOT), Normalizer.Form.NFC);
+            String ascii = RFC5892.toAscii(normalized);
+            // Preserve the existing TLD, local domain and IPv4 policy.
+            return ascii != null && super.isValidDomain(ascii);
+        }
+    }
+
+    private static boolean isPlainAscii(String domain) {
+        return !INTERNATIONAL_DOMAIN.matcher(domain).find();
+    }
+
     private final EmailValidator emailValidator;
 
     public IdnEmailFormat() {
-        this(new IPv6AwareEmailValidator(true, true));
+        this(new IdnEmailValidator());
     }
 
     public IdnEmailFormat(EmailValidator emailValidator) {
@@ -45,8 +74,12 @@ public class IdnEmailFormat implements Format {
         if (Strings.containsNonAsciiWhitespace(value) || !this.emailValidator.isValid(value)) {
             return false;
         }
+        if (emailValidator instanceof IdnEmailValidator) {
+            return true;
+        }
+        // Custom validators retain their own domain policy and the existing leading-mark check.
         String domain = value.substring(value.lastIndexOf('@') + 1);
-        if (!domain.contains("--") && domain.chars().allMatch(ch -> ch <= 0x7f)) {
+        if (isPlainAscii(domain)) {
             return true;
         }
         for (String label : LABEL_SEPARATOR.split(domain)) {
