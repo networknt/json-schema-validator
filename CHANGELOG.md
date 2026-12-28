@@ -45,6 +45,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- `propertyNames` no longer reports annotations from a property name at the corresponding property value location. [#1504](https://github.com/networknt/json-schema-validator/pull/1504)
 - When several errors share a keyword, the `LIST` and `HIERARCHICAL` output formats now keep each custom error mapper result as a separate value in error order. The first result is no longer converted to a string. Lists stay intact, and `null` values keep their positions, even when the first result is `null`.
 - The `duration` format error message now asks for a valid duration in both strict and lax modes. It no longer describes every rejected value as invalid ISO 8601. Validation rules and the `format.duration` message key are unchanged. [#1458](https://github.com/networknt/json-schema-validator/issues/1458)
 - Schema URLs now preserve valid query escapes, literal plus signs, repeated or trailing equals signs and empty parameters. Spaces are encoded as `%20`. Internationalized hosts are converted to ASCII even when a port is present or the path or query contains a colon. These changes can alter the URL requested by `IriResourceLoader`. [#1495](https://github.com/networknt/json-schema-validator/issues/1495)
@@ -82,6 +83,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Added
 
+- `ExecutionContext.withIsolatedAnnotations(Runnable)` lets validators evaluate a synthetic instance with a temporary annotation store. The caller's annotations are restored even if the evaluation throws. [#1504](https://github.com/networknt/json-schema-validator/pull/1504)
 - Add the optional `maxErrors` execution limit. Reporting more errors than the limit aborts validation with `ValidationLimitExceededException` (`LimitKind.ERRORS`). Discarded branch errors do not count. The default is unlimited. [#1418](https://github.com/networknt/json-schema-validator/issues/1418)
 
 - Backport opt-in `ExecutionConfig.maxEvaluationSteps` and `maxEvaluationDepth` for validation and schema walking. Both default to unlimited. Exhaustion throws `ValidationLimitExceededException`. See [Validation execution limits](doc/validation-execution-limits.md) for accounting and compatibility. (#1276, #1289)
