@@ -368,6 +368,19 @@ class OutputUnitTest {
     }
 
     @Test
+    void listAssertionMapperKeepsEveryError() {
+        String requiredSchema = "{\"required\": [\"a\", \"b\"]}";
+        SchemaRegistry factory = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12);
+        Schema schema = factory.getSchema(requiredSchema);
+        OutputUnit outputUnit = schema.validate("{}", InputFormat.JSON, new OutputFormat.List(a -> a));
+        OutputUnit details = outputUnit.getDetails().get(0);
+        List<?> assertions = assertInstanceOf(List.class, details.getErrors().get("required"));
+        assertEquals(2, assertions.size());
+        assertInstanceOf(Error.class, assertions.get(0));
+        assertInstanceOf(Error.class, assertions.get(1));
+    }
+
+    @Test
     void hierarchicalAssertionMapper() {
         String formatSchema = "{\r\n"
                 + "  \"type\": \"string\"\r\n"

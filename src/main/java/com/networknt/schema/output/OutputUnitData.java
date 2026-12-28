@@ -83,7 +83,7 @@ public class OutputUnitData {
                     ((List<Object>) value).add(errorMapper.apply(error));
                 } else {
                     List<Object> values = new ArrayList<>();
-                    values.add(value.toString());
+                    values.add(value);
                     values.add(errorMapper.apply(error));
                     errorMap.put(error.getKeyword(), values);
                 }
