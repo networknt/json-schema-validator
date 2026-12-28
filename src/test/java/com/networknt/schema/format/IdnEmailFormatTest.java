@@ -15,9 +15,11 @@
  */
 package com.networknt.schema.format;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Collections;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -188,5 +190,133 @@ class IdnEmailFormatTest {
         assertFalse(validateIdnEmail("\"test\\\"@iana.org").isEmpty());
         assertTrue(validateIdnEmail("\"test\\\"\"@iana.org").isEmpty());
         assertTrue(validateIdnEmail("\"test\\\\\"@iana.org").isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\"a\tb\"@iana.org", "\"a\u0000b\"@iana.org", "\"a\u007fb\"@iana.org",
+            "\"a\\\u0007b\"@iana.org", "\"a\\\u007fb\"@iana.org" })
+    void rejectsQuotedAsciiControls(String email) {
+        assertFalse(validateIdnEmail(email).isEmpty(), email);
+    }
+
+    @Test
+    void acceptsPrintableQuotedPairBoundaries() {
+        assertTrue(validateIdnEmail("\"a\\ \\~b\"@iana.org").isEmpty());
+    }
+
+    @Test
+    void nonAsciiTextMayBeQuotedButNotEscaped() {
+        assertFalse(validateIdnEmail("\"\\\u00e9\"@example.com").isEmpty());
+        assertTrue(validateIdnEmail("\"\u00e9\"@example.com").isEmpty());
+    }
+
+    @Test
+    void acceptsNextLineButRejectsNonAsciiWhitespaceAndLineBreaks() {
+        assertTrue(validateIdnEmail("\u0085@example.com").isEmpty());
+        for (String separator : new String[] { "\r", "\n", "\u2028", "\u2029" }) {
+            assertFalse(validateIdnEmail("a" + separator + "b@example.com").isEmpty());
+        }
+    }
+
+    @Test
+    void localPartLimitCountsUtf8Octets() {
+        assertLocalPartBoundary("a", 64);
+        assertLocalPartBoundary("\u03b4", 32);
+        assertLocalPartBoundary("\ud835\udd4f", 16);
+    }
+
+    private void assertLocalPartBoundary(String letter, int count) {
+        String local = String.join("", Collections.nCopies(count, letter));
+        assertTrue(validateIdnEmail(local + "@example.com").isEmpty());
+        assertFalse(validateIdnEmail(local + "a@example.com").isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { ".", "\u3002", "\uff0e", "\uff61" })
+    void domainSeparatorsCannotEndAnAddress(String dot) {
+        assertTrue(validateIdnEmail("user@example" + dot + "com").isEmpty());
+        assertFalse(validateIdnEmail("user@example.com" + dot).isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "a\u2024\u0300b.com", "a\ufe52\u0300b.com", "xn--X.com", "xn--a-uca99o.com",
+            "a.XN--X.com", "xn--.com" })
+    void rejectsDotLookalikesAndInvalidALabels(String domain) {
+        assertFalse(validateIdnEmail("user@" + domain).isEmpty(), domain);
+    }
+
+    @Test
+    void adlamDomainAndItsALabelAgreeWithJdkUnicodeSupport() {
+        String adlam = new String(new int[] { 0x1e922, 0x1e923 }, 0, 2);
+        boolean supported = Character.isDefined(0x1e922);
+        assertEquals(supported, validateIdnEmail("user@" + adlam + ".com").isEmpty());
+        assertEquals(supported, validateIdnEmail("user@xn--9d6hc.com").isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\u13e3\u13b3\u13a9.com", "xn--f9dt7l.com", "A\u13e3\u13b3\u13a9B.COM" })
+    void acceptsCherokeeCapitalsAndTheirALabel(String domain) {
+        assertTrue(validateIdnEmail("user@" + domain).isEmpty(), domain);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\uff45xample.com", "\u2603.com", "\uabb3\uab83\uab79.com", "xn--tz9ata7l.com" })
+    void rejectsDisallowedInternationalizedLabels(String domain) {
+        assertFalse(validateIdnEmail("user@" + domain).isEmpty(), domain);
+    }
+
+    @Test
+    void internationalizedDomainsRetainTheEmailDomainPolicy() {
+        assertTrue(validateIdnEmail("user@CAFE\u0301.COM").isEmpty());
+        assertTrue(validateIdnEmail("user@XN--CAF-DMA.COM").isEmpty());
+        assertFalse(validateIdnEmail("user@caf\u00e9.invalid").isEmpty());
+        assertTrue(validateIdnEmail("user@ab--cd.com").isEmpty());
+        assertTrue(validateIdnEmail("user@127.0.0.1").isEmpty());
+        assertTrue(validateIdnEmail("user@[IPv6:::1]").isEmpty());
+    }
+
+    @Test
+    void acceptsLongDecomposedDomainsThatFitAfterNormalization() {
+        String label = String.join("", Collections.nCopies(48, "\u1100\u1161\u11a8"));
+        String domain = String.join(".", Collections.nCopies(4, label)) + ".com";
+        assertTrue(validateIdnEmail("user@" + domain).isEmpty());
+    }
+
+    @Test
+    void rejectsOverlongDomainsBeforeCallingTheValidator() {
+        IdnEmailFormat format = new IdnEmailFormat(new EmailValidator(true, true) {
+            @Override
+            protected boolean isValidDomain(String domain) {
+                throw new AssertionError("Oversized domain reached the validator");
+            }
+        });
+        String labels = String.join("", Collections.nCopies(2100, "a."));
+        assertFalse(format.matches(null, "user@" + labels + "com"));
+        String marks = String.join("", Collections.nCopies(1000, "\u0315\u0300"));
+        String address = "user@a." + marks + ".com";
+        assertFalse(new IdnEmailFormat().matches(null, address));
+        assertFalse(format.matches(null, address));
+    }
+
+    @Test
+    void overlongInternationalizedLabelReturnsFalseWithStockAndCustomValidators() {
+        String label = String.join("", Collections.nCopies(2000, "\u00e9"));
+        String address = "user@" + label + ".com";
+        assertFalse(new IdnEmailFormat().matches(null, address));
+        assertFalse(new IdnEmailFormat(EmailValidator.getInstance(true, true)).matches(null, address));
+        EmailValidator permissive = new EmailValidator(true, true) {
+            @Override
+            protected boolean isValidDomain(String domain) {
+                return true;
+            }
+        };
+        IdnEmailFormat custom = new IdnEmailFormat(permissive);
+        assertFalse(custom.matches(null, address));
+
+        // U+FDFA expands to 18 characters during JDK name preparation.
+        String expanding = "user@" + String.join("", Collections.nCopies(128, "\ufdfa")) + ".com";
+        assertFalse(new IdnEmailFormat(EmailValidator.getInstance(true, true)).matches(null, expanding));
+        assertTrue(custom.matches(null, expanding));
+        assertFalse(custom.matches(null, expanding + ".\u0300a"));
     }
 }

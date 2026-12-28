@@ -8,6 +8,9 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Breaking changes
 
+- `email` and `idn-email` reject ASCII controls in quoted local parts and allow only printable ASCII after a backslash. The 64-octet local-part limit now counts UTF-8 bytes, including quotes and escapes. [#1472](https://github.com/networknt/json-schema-validator/issues/1472)
+- The default `idn-email` validator checks internationalized domains with the same IDNA rules as `idn-hostname` after NFC normalization and case handling that preserves Cherokee capitals. It now rejects fullwidth letters (ｅxample.com) and symbols (☃.com) previously accepted through IDNA2003 mapping. It also rejects invalid `xn--` labels, trailing label separators and dot look-alikes such as U+FE52. Custom email validators retain their domain policy. [#1472](https://github.com/networknt/json-schema-validator/issues/1472)
+
 - `email` and `idn-email` reject backslash escapes in unquoted local parts and require an unescaped closing quote in quoted local parts. `idn-email` also rejects Unicode domain labels that start with a combining mark, including after IDN conversion. [#1431](https://github.com/networknt/json-schema-validator/issues/1431)
 
 - Nested formatted `validate` and `walk` calls now return only their own diagnostics, even when execution limits are disabled. Nested calls isolate discriminator mappings, and `LIST` and `HIERARCHICAL` output excludes earlier annotations. Use `BOOLEAN` or `FLAG` for independent checks. Ignoring their verdict no longer fails the enclosing schema or marks its properties as evaluated. Other formats, including `RESULT`, contribute their errors to the caller and respect its fail-fast setting. See [Validation execution limits](doc/validation-execution-limits.md#nested-calls). [#1467](https://github.com/networknt/json-schema-validator/issues/1467)
@@ -74,6 +77,8 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- `idn-email` accepts U+0085 in local parts. The default validator also accepts domains containing newer Unicode letters such as Adlam when the running JDK recognizes them, whether written directly or in Punycode. [#1472](https://github.com/networknt/json-schema-validator/issues/1472)
+
 - `email` and `idn-email` accept dotted-decimal IPv4-looking domains without brackets, following the JSON Schema Test Suite. Bracketed address literal validation is unchanged. [#1431](https://github.com/networknt/json-schema-validator/issues/1431)
 
 - Nested `validate` and `walk` calls using the same execution context now preserve the caller's evaluation path even when execution limits and fail-fast are disabled. [#1388](https://github.com/networknt/json-schema-validator/pull/1388)
@@ -101,6 +106,8 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
   - `Non_Spacing_Mark`, `Spacing_Combining_Mark` and `Decimal_Digit_Number` are not ECMA-262 names. They still work on their own but are deprecated: use `Nonspacing_Mark`, `Spacing_Mark` and `Decimal_Number` instead.
 
 ### Security
+
+- `idn-email` limits raw domains to 4,096 UTF-16 units and individual labels to 512 before invoking the default or a custom `EmailValidator`. This bounds Unicode normalization work and prevents JDK conversion errors on oversized labels. [#1472](https://github.com/networknt/json-schema-validator/issues/1472)
 
 - The `SchemaLoader` allow and block predicates apply to each redirect target too. `IriResourceLoader` follows up to 5 redirects itself, and checked only that the target is http or https, so a schema from an allowed host that answers with a redirect could load a schema from a host the predicates refuse, and send it a GET request. `IriResourceLoader` has a new constructor that takes a `Predicate<AbsoluteIri>` redirect filter, which is tested with each redirect target, without its fragment, before it is requested. A `SchemaLoader` with allow or block predicates loads through each `IriResourceLoader`, such as `IriResourceLoader.getInstance()`, with a filter that requires its predicates, and the loader's own filter if it has one, to accept the target, and throws `InvalidSchemaException` with the redirect target as the argument when they refuse it. A subclass of `IriResourceLoader` is used as it is, so it must be given the filter itself. `new SchemaLoader(SchemaLoader)` also keeps the allow and block predicates of the copy; before, it dropped them. The `SecurityException` for a redirect now says whether the `Location` header is missing, the target is not http or https, or there were more than 5 redirects. [GHSA-2pcj-q5wx-6vjg](https://github.com/networknt/json-schema-validator/security/advisories/GHSA-2pcj-q5wx-6vjg)
 - `email` and `idn-email` no longer take quadratic time on a value with many `@` characters. With format assertions on, 3.0.9 took about 14 seconds to reject an 80,000-character value of this kind. The domain part can no longer contain `@`, so each possible separator is checked without scanning the rest of the value again.

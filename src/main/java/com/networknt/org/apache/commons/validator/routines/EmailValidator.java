@@ -17,6 +17,7 @@
 package com.networknt.org.apache.commons.validator.routines;
 
 import java.io.Serializable;
+import java.nio.charset.StandardCharsets;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -39,11 +40,11 @@ public class EmailValidator implements Serializable {
     private static final String SPECIAL_CHARS = "\\p{Cntrl}\\(\\)<>@,;:'\\\\\\\"\\.\\[\\]";
     // RFC 5321 section 4.1.2 permits quoted pairs only in quoted strings.
     private static final String VALID_CHARS = "[^\\s" + SPECIAL_CHARS + "]";
-    private static final String QUOTED_USER = "\"(?:\\\\.|[^\"\\\\])*\"";
+    private static final String QUOTED_USER = "\"(?:\\\\[\\x20-\\x7e]|[^\"\\\\\\p{Cntrl}])*\"";
     private static final String WORD = "((" + VALID_CHARS + "|')+|" + QUOTED_USER + ")";
 
     // Only the local part can contain '@'. Keep retries from scanning across separators.
-    private static final String EMAIL_REGEX = "^(.+)@([^\\s@]+)$";
+    private static final String EMAIL_REGEX = "^([^\\r\\n]+)@([^\\s@]+)$";
     private static final String IP_DOMAIN_REGEX = "^\\[(.*)\\]$";
     private static final String USER_REGEX = "^" + WORD + "(\\." + WORD + ")*$";
 
@@ -51,7 +52,8 @@ public class EmailValidator implements Serializable {
     private static final Pattern IP_DOMAIN_PATTERN = Pattern.compile(IP_DOMAIN_REGEX);
     private static final Pattern USER_PATTERN = Pattern.compile(USER_REGEX);
 
-    private static final int MAX_USERNAME_LEN = 64;
+    // RFC 5321 section 4.5.3.1.1 counts octets, including quotes and escapes.
+    private static final int MAX_USERNAME_OCTETS = 64;
 
     /**
      * Singleton instance of this class, which
@@ -225,7 +227,8 @@ public class EmailValidator implements Serializable {
      */
     protected boolean isValidUser(final String user) {
 
-        if (user == null || user.length() > MAX_USERNAME_LEN) {
+        if (user == null || user.length() > MAX_USERNAME_OCTETS
+                || user.getBytes(StandardCharsets.UTF_8).length > MAX_USERNAME_OCTETS) {
             return false;
         }
 

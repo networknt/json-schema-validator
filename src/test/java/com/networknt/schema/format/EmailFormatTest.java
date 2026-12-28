@@ -185,4 +185,16 @@ class EmailFormatTest {
         assertTrue(validateEmail("\"test\\\"\"@iana.org").isEmpty());
         assertTrue(validateEmail("\"test\\\\\"@iana.org").isEmpty());
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\"a\tb\"@iana.org", "\"a\u0000b\"@iana.org", "\"a\u007fb\"@iana.org",
+            "\"a\\\u0007b\"@iana.org", "\"a\\\u007fb\"@iana.org" })
+    void rejectsQuotedAsciiControls(String email) {
+        assertFalse(validateEmail(email).isEmpty(), email);
+    }
+
+    @Test
+    void acceptsPrintableQuotedPairBoundaries() {
+        assertTrue(validateEmail("\"a\\ \\~b\"@iana.org").isEmpty());
+    }
 }
