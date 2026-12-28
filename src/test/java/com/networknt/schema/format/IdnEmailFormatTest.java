@@ -15,6 +15,7 @@
  */
 package com.networknt.schema.format;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -222,5 +223,49 @@ class IdnEmailFormatTest {
         assertTrue(validateIdnEmail("user@ab--cd.com").isEmpty());
         assertTrue(validateIdnEmail("user@127.0.0.1").isEmpty());
         assertTrue(validateIdnEmail("user@[IPv6:::1]").isEmpty());
+    }
+
+    @Test
+    void acceptsLongDecomposedDomainsThatFitAfterNormalization() {
+        String label = String.join("", Collections.nCopies(48, "\u1100\u1161\u11a8"));
+        String domain = String.join(".", Collections.nCopies(4, label)) + ".com";
+        assertTrue(validateIdnEmail("user@" + domain).isEmpty());
+    }
+
+    @Test
+    void rejectsOverlongDomainsBeforeCallingTheValidator() {
+        IdnEmailFormat format = new IdnEmailFormat(new EmailValidator(true, true) {
+            @Override
+            protected boolean isValidDomain(String domain) {
+                throw new AssertionError("Oversized domain reached the validator");
+            }
+        });
+        String labels = String.join("", Collections.nCopies(2100, "a."));
+        assertFalse(format.matches(null, "user@" + labels + "com"));
+        String marks = String.join("", Collections.nCopies(1000, "\u0315\u0300"));
+        String address = "user@a." + marks + ".com";
+        assertFalse(new IdnEmailFormat().matches(null, address));
+        assertFalse(format.matches(null, address));
+    }
+
+    @Test
+    void overlongInternationalizedLabelReturnsFalseWithStockAndCustomValidators() {
+        String label = String.join("", Collections.nCopies(2000, "\u00e9"));
+        String address = "user@" + label + ".com";
+        assertFalse(new IdnEmailFormat().matches(null, address));
+        assertFalse(new IdnEmailFormat(EmailValidator.getInstance(true, true)).matches(null, address));
+        EmailValidator permissive = new EmailValidator(true, true) {
+            @Override
+            protected boolean isValidDomain(String domain) {
+                return true;
+            }
+        };
+        IdnEmailFormat custom = new IdnEmailFormat(permissive);
+        assertFalse(custom.matches(null, address));
+
+        // U+FDFA expands to 18 characters during JDK name preparation.
+        String expanding = "user@" + String.join("", Collections.nCopies(128, "\ufdfa")) + ".com";
+        assertFalse(new IdnEmailFormat(EmailValidator.getInstance(true, true)).matches(null, expanding));
+        assertDoesNotThrow(() -> custom.matches(null, expanding));
     }
 }
