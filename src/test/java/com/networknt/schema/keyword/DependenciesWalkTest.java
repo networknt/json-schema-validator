@@ -21,14 +21,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.networknt.schema.Error;
 import com.networknt.schema.InputFormat;
 import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.SpecificationVersion;
+import com.networknt.schema.dialect.Dialect;
+import com.networknt.schema.dialect.Dialects;
+import com.networknt.schema.serialization.JsonMapperFactory;
+import com.networknt.schema.walk.ApplyDefaultsStrategy;
 import com.networknt.schema.walk.KeywordWalkHandler;
 import com.networknt.schema.walk.WalkConfig;
 import com.networknt.schema.walk.WalkEvent;
@@ -36,6 +42,9 @@ import com.networknt.schema.walk.WalkFlow;
 import com.networknt.schema.walk.WalkListener;
 
 class DependenciesWalkTest {
+    private static final WalkConfig DEFAULTS = WalkConfig.builder()
+            .applyDefaultsStrategy(ApplyDefaultsStrategy.builder().applyPropertyDefaults(true).build()).build();
+
     private static Schema schema(SpecificationVersion draft) {
         return SchemaRegistry.withDefaultDialect(draft).getSchema("""
                 {"properties":{"payment":{"dependencies":{
@@ -81,6 +90,76 @@ class DependenciesWalkTest {
                 context -> context.setWalkConfig(config(paths))).getErrors().isEmpty());
         assertEquals(List.of("/properties/payment/dependencies/card",
                 "/properties/payment/dependencies/transfer"), paths.stream().sorted().toList());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"dependencies", "dependentSchemas", "propertyDependencies"})
+    void defaultsDoNotInterruptRemainingDependencies(String keyword) {
+        var registry = "dependencies".equals(keyword)
+                ? SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7)
+                : SchemaRegistry.withDialect(Dialect.builder(Dialects.getDraft202012())
+                        .keyword(KeywordType.PROPERTY_DEPENDENCIES).build());
+        String dependency = """
+                {"properties":{"added":{"default":1}}}
+                """;
+        String remaining = """
+                {"required":["missing"]}
+                """;
+        if ("propertyDependencies".equals(keyword)) {
+            dependency = "{\"yes\":" + dependency + "}";
+            remaining = "{\"yes\":" + remaining + "}";
+        }
+        Schema schema = registry.getSchema("""
+                {"%s":{"first":%s,"second":%s}}
+                """.formatted(keyword, dependency, remaining));
+        var input = JsonMapperFactory.getInstance().readTree("""
+                {"first":"yes","second":"yes"}
+                """);
+        var errors = schema.walk(input, true, context -> context.setWalkConfig(DEFAULTS)).getErrors();
+        assertEquals(1, input.get("added").intValue());
+        assertEquals(1, errors.size());
+        assertEquals("required", errors.get(0).getKeyword());
+    }
+
+    @Test
+    void withoutValidationAppliesDefaultsEvenWhenTriggerIsAbsent() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7).getSchema("""
+                {"dependencies":{"absent":{"properties":{"added":{"default":1}}}}}
+                """);
+        var input = JsonMapperFactory.getInstance().readTree("{}");
+        schema.walk(input, false, context -> context.setWalkConfig(DEFAULTS));
+        assertEquals(1, input.get("added").intValue());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"dependencies", "dependentSchemas"})
+    void nonValidatingWalkStopsMutualReferencesAtTheSameLocation(String keyword) {
+        var draft = "dependencies".equals(keyword) ? SpecificationVersion.DRAFT_7 : SpecificationVersion.DRAFT_2020_12;
+        Schema schema = SchemaRegistry.withDefaultDialect(draft).getSchema("""
+                {"%1$s":{"a":{"$ref":"#/definitions/other"},"c":{"$ref":"#/definitions/other"}},
+                 "definitions":{"other":{"required":["missing"],"%1$s":{"b":{"$ref":"#"}}}}}
+                """.formatted(keyword));
+        List<String> paths = new ArrayList<>();
+        var result = schema.walk("{}", InputFormat.JSON, false, context -> {
+            context.executionConfig(builder -> builder.maxEvaluationDepth(16));
+            context.setWalkConfig(config(paths));
+        });
+        assertTrue(result.getErrors().isEmpty());
+        assertEquals(List.of("/" + keyword + "/a/$ref", "/" + keyword + "/c/$ref"),
+                paths.stream().sorted().toList());
+    }
+
+    @Test
+    void nonValidatingWalkRevisitsTheSameSchemaAtChildLocations() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7).getSchema("""
+                {"required":["missing"],"properties":{"child":{"$ref":"#"}}}
+                """);
+        List<String> paths = new ArrayList<>();
+        schema.walk("""
+                {"child":{"child":{}}}
+                """, InputFormat.JSON, false, context -> context.setWalkConfig(config(paths)));
+        assertEquals(List.of("", "/properties/child/$ref", "/properties/child/$ref/properties/child/$ref"),
+                paths.stream().sorted().toList());
     }
 
     private static WalkConfig config(List<String> paths) {

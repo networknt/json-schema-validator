@@ -86,6 +86,24 @@ class NestedValidationTest {
     }
 
     @Test
+    void nestedNonValidatingWalkHasIndependentCycleDetection() {
+        Schema schema = schema("""
+                {"type":"string","if":true,"then":{"$ref":"#"}}
+                """);
+        List<String> visits = new ArrayList<>();
+        ExecutionContext context = onType(event -> {
+            String value = event.getInstanceNode().stringValue();
+            visits.add(value);
+            if ("outer".equals(value)) {
+                schema.walk(event.getExecutionContext(), StringNode.valueOf("inner"), false);
+            }
+        });
+        context.executionConfig(config -> config.maxEvaluationDepth(16));
+        schema.walk(context, StringNode.valueOf("outer"), false);
+        assertEquals(List.of("outer", "inner"), visits);
+    }
+
+    @Test
     void delegatingKeywordContributesErrors() {
         Schema integer = schema("{\"type\":\"integer\"}");
         OutputFormat<Integer> custom = (s, context, sc) -> context.getErrors().size();

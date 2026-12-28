@@ -320,6 +320,31 @@ public class ExecutionContext {
     NodePath evaluationPath;
     final ArrayDeque<Schema> evaluationSchema = new ArrayDeque<>();
     final ArrayDeque<Object> evaluationSchemaPath = new ArrayDeque<>();
+
+    // Only active, non-validating walks participate. A sibling reference is free
+    // to revisit the same schema once the previous branch returns.
+    WalkFrame walkFrame;
+
+    static final class WalkFrame {
+        private final SchemaLocation schema;
+        private final NodePath instance;
+        private final WalkFrame parent;
+
+        WalkFrame(SchemaLocation schema, NodePath instance, WalkFrame parent) {
+            this.schema = schema;
+            this.instance = instance;
+            this.parent = parent;
+        }
+
+        boolean contains(SchemaLocation target, NodePath location) {
+            for (WalkFrame frame = this; frame != null && frame.instance.equals(location); frame = frame.parent) {
+                if (frame.schema.equals(target)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
     
     public NodePath getEvaluationPath() {
         return evaluationPath;
@@ -416,6 +441,7 @@ public class ExecutionContext {
         private final NodePath callerPath = evaluationPath;
         private final List<Error> callerErrors = errors;
         private final WalkConfig callerWalkConfig = walkConfig;
+        private final WalkFrame callerWalkFrame = walkFrame;
         private EvaluationAnnotations callerAnnotations = annotations;
         private final DiscriminatorMapping callerMapping = discriminatorMapping;
         private final boolean predicate;
@@ -425,6 +451,7 @@ public class ExecutionContext {
             predicate = format instanceof OutputFormat.Boolean || format instanceof OutputFormat.Flag;
             structuredOutput = format instanceof OutputFormat.List || format instanceof OutputFormat.Hierarchical;
             // Formatted calls evaluate independent nodes at the same root instance location.
+            walkFrame = null;
             discriminatorMapping = new DiscriminatorMapping(new HashMap<>());
             errors = new ArrayList<>();
             failFast = null;
@@ -464,6 +491,7 @@ public class ExecutionContext {
         @Override
         public void close() {
             walkConfig = callerWalkConfig;
+            walkFrame = callerWalkFrame;
             discriminatorMapping = callerMapping;
             if (predicate || structuredOutput) {
                 annotations = callerAnnotations;

@@ -72,8 +72,9 @@ public class DependenciesValidator extends BaseKeywordValidator implements Keywo
 
     private void validate(ExecutionContext executionContext, JsonNode node, JsonNode rootNode,
             NodePath instanceLocation, boolean walk) {
-        for (Iterator<String> it = node.propertyNames().iterator(); it.hasNext(); ) {
-            String pname = it.next();
+        // A child walk can add default properties to this same object.
+        Collection<String> names = node.propertyNames();
+        for (String pname : walk ? new ArrayList<>(names) : names) {
             List<String> deps = propertyDeps.get(pname);
             if (deps != null && !deps.isEmpty()) {
                 for (String field : deps) {
