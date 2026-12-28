@@ -124,7 +124,14 @@ Step totals describe dispatch boundaries, not CPU instructions or allocated erro
 
 Mutable accounting belongs to `ExecutionContext`, not a cached schema, registry, static field, or thread-local. A shared schema can run concurrently with separate contexts; each context is confined to one execution at a time.
 
-Nested references, applicators, and listeners using the same context share the active execution and any configured limits. Nested calls to `validate` and `walk` retain the caller's evaluation path even when limits and fail-fast are disabled. Only the outermost call initializes the path at the root. A callback creating a different context starts an independent execution.
+### Nested calls
+
+Nested references, applicators, and listeners using the same context share an execution budget and retain the caller's evaluation path. A callback creating a different context starts an independent execution.
+
+Nested formatted `validate` and `walk` calls return only their own errors and restore the caller's execution configuration, walk listeners, and fail-fast setting. Each such call has independent discriminator mappings because it can evaluate a different node at the root instance location. This applies even with all limits disabled.
+
+- Use `BOOLEAN` or `FLAG` to test a condition. The verdict is returned even when the caller is fail-fast. These checks isolate annotations and leave the enclosing schema's errors unchanged. A custom keyword that explicitly installs a private error list can still inspect the diagnostics in that list before restoring the original.
+- All other formats delegate validation. Nested `LIST` and `HIERARCHICAL` output includes only annotations collected by that call. After formatting, the nested call contributes its annotations and errors to the caller. Delegated errors count toward the caller’s `maxErrors` limit as they are copied. Predicate errors do not consume that capacity. A fail-fast caller stops at the first delegated error. A nested `Result.getErrors()` retains the nested list independently of later changes to the caller's errors.
 
 Normal completion and ordinary fail-fast unwinding release accounting so a subsequent independent call gets a fresh budget. This does not change existing requirements for managing retained errors and annotations when reusing a context.
 
@@ -138,9 +145,9 @@ Public `getErrors()` and `getAnnotations()` throw the original exception after a
 
 Post-walk callbacks for admitted keywords retain their cleanup lifecycle while an abort unwinds. Listeners must check `event.getExecutionContext().isEvaluationAborted()` before interpreting their diagnostic slice. During an abort the supplied slice is empty because partial diagnostics are not a verdict; `getEvaluationAbort()` provides the reason and denied locations.
 
-Completed walks retain their existing diagnostic-slice semantics. The schema captures the original error-list identity and slice start. Applicators restore temporary branch lists in `finally`; an extension that fails to restore its replacement list is rejected instead of silently clamping the slice offset onto a different list. Unfinished branch errors are not merged into their parent.
+With any limit enabled, listeners must not replace the error list with `setErrors`. A keyword using a temporary list must restore the original in `finally`. The walk checks list identity before and after keyword post-walk listeners and throws `IllegalStateException` on replacement. Unfinished branch errors are discarded. With all limits disabled, a listener can replace or clear the list. Keyword, property, and item listeners receive a slice starting at the original offset or at the new end if the list is shorter.
 
-If a post-walk callback fails during a limit abort, the limit exception remains primary and the callback failure is suppressed. Callbacks can still block or perform expensive work; cleanup is not a wall-clock guarantee.
+If a post-walk callback fails during a limit abort, the limit exception remains primary. The callback failure is added as a suppressed exception unless its causes or suppressed exceptions already reference the abort. This avoids a cycle through the abort's serialization proxy. Callbacks can still block or perform expensive work.
 
 ## Exception diagnostics
 
@@ -156,7 +163,7 @@ Locations identify where execution stopped, not an invalid-instance assertion. T
 
 ## Validation and remaining work
 
-[ExecutionLimitsTest](../src/test/java/com/networknt/schema/ExecutionLimitsTest.java) and [Issue1276Test](../src/test/java/com/networknt/schema/Issue1276Test.java) cover configuration, exact boundaries, depth precedence, overflow, recursive alternatives, output/fail-fast behavior, static/dynamic/recursive references, annotations, walk listeners, reentrancy, terminal contexts, cleanup, swallowed exceptions, serialization, and independent concurrent contexts. A separate JVM with a 1 MB stack exercises deep unlimited validation.
+[MaxErrorsTest](../src/test/java/com/networknt/schema/MaxErrorsTest.java), [ExecutionLimitsTest](../src/test/java/com/networknt/schema/ExecutionLimitsTest.java), [NestedValidationTest](../src/test/java/com/networknt/schema/NestedValidationTest.java) and [Issue1276Test](../src/test/java/com/networknt/schema/Issue1276Test.java) cover configuration, exact boundaries, depth precedence, overflow, recursive alternatives, output/fail-fast behavior, static/dynamic/recursive references, annotations, walk listeners, reentrancy, terminal contexts, cleanup, swallowed exceptions, serialization, and independent concurrent contexts. A separate JVM with a 1 MB stack exercises deep unlimited validation.
 
 Compatibility verification runs full Maven checks on master's supported JDK 17, 21, and 25 matrix with limits unset in the existing schema suite.
 
