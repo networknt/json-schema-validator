@@ -358,6 +358,8 @@ class MaximumValidatorTest extends BaseJsonSchemaValidatorTest {
                 .validate("-5.5", InputFormat.JSON).size());
         assertEquals(0, schemaRegistry.getSchema("{" + types + "\"exclusiveMaximum\": 6}")
                 .validate("5.5", InputFormat.JSON).size());
+        assertEquals(0, schemaRegistry.getSchema("{" + types + "\"exclusiveMaximum\": -5}")
+                .validate("-5.5", InputFormat.JSON).size());
         assertEquals(1, schemaRegistry.getSchema("{" + types + "\"exclusiveMaximum\": 5}")
                 .validate("5.5", InputFormat.JSON).size());
         assertEquals(0, schemaRegistry.getSchema("{" + types + "\"exclusiveMinimum\": 5}")
