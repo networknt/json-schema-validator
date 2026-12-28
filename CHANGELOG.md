@@ -12,7 +12,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
-- Preserve parent-relative schema paths when redundant leading `./` segments precede `../`.
+- Preserve parent-relative schema paths when `../` follows leading `./` segments or climbs above the starting directory, as in `file:a/../../schemas/main.json`.
 - Apply `propertyDependencies` only to string-valued properties, avoiding coercion and exceptions for other JSON types.
 - Do not collect property-name annotations at the corresponding property value location.
 
