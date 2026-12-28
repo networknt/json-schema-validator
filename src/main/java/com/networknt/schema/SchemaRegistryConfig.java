@@ -144,7 +144,7 @@ public class SchemaRegistryConfig {
         this.preloadSchema = preloadSchema;
         this.regularExpressionFactory = regularExpressionFactory;
         this.schemaIdValidator = schemaIdValidator;
-        this.strictness = strictness;
+        this.strictness = new HashMap<>(strictness);
         this.typeLoose = typeLoose;
     }
 
@@ -324,7 +324,7 @@ public class SchemaRegistryConfig {
         builder.preloadSchema = config.preloadSchema;
         builder.regularExpressionFactory = config.regularExpressionFactory;
         builder.schemaIdValidator = config.schemaIdValidator;
-        builder.strictness = config.strictness;
+        builder.strictness.putAll(config.strictness);
         builder.typeLoose = config.typeLoose;
         return builder;
     }
@@ -520,8 +520,16 @@ public class SchemaRegistryConfig {
             this.schemaIdValidator = schemaIdValidator;
             return self();
         }
+
+        /**
+         * Replaces the keyword strictness settings with a copy of the supplied map.
+         *
+         * @param strict the strictness settings by keyword
+         * @return the builder
+         * @throws NullPointerException if the supplied map is null
+         */
         public T strict(Map<String, Boolean> strict) {
-            this.strictness = strict;
+            this.strictness = new HashMap<>(strict);
             return self();
         }
         public T strict(String keyword, boolean strict) {
