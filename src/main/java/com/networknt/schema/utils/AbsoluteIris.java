@@ -15,10 +15,9 @@
  */
 package com.networknt.schema.utils;
 
-import java.io.UnsupportedEncodingException;
 import java.net.IDN;
 import java.net.URI;
-import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 
 import com.networknt.schema.AbsoluteIri;
 
@@ -33,62 +32,40 @@ public class AbsoluteIris {
      * @return the URI string
      */
     public static String toUri(AbsoluteIri iri) {
-        String iriString = iri.toString();
-        boolean ascii = isAscii(iriString);
-        if (ascii) {
-            int index = iriString.indexOf('?');
-            if (index == -1) {
-                return iriString;
-            }
-            String rest = iriString.substring(0, index + 1);
-            String query = iriString.substring(index + 1);
-            StringBuilder result = new StringBuilder(rest);
-            handleQuery(result, query);
-            return result.toString();
+        String value = iri.toString();
+        int query = value.indexOf('?');
+        int fragment = value.indexOf('#');
+        if (query >= 0 && (fragment < 0 || query < fragment)) {
+            int end = fragment < 0 ? value.length() : fragment;
+            StringBuilder result = new StringBuilder(value.length());
+            result.append(value, 0, query + 1);
+            handleQuery(result, value.substring(query + 1, end));
+            value = result.append(value, end, value.length()).toString();
         }
-        String[] parts = iriString.split(":"); // scheme + rest
-        if (parts.length == 2) {
-            StringBuilder result = new StringBuilder(parts[0]);
-            result.append(":");
-
-            String rest = parts[1];
-            if (rest.startsWith("//")) {
-                rest = rest.substring(2);
-                result.append("//");
-            } else if (rest.startsWith("/")) {
-                rest = rest.substring(1);
-                result.append("/");
-            }
-            String[] query = rest.split("\\?"); // rest ? query
-            String[] restParts = query[0].split("/");
-            for (int x = 0; x < restParts.length; x++) {
-                String p = restParts[x];
-                if (x == 0) {
-                    // Domain
-                    if (isAscii(p)) {
-                        result.append(p);
-                    } else {
-                        result.append(unicodeToASCII(p));
-                    }
-                } else {
-                    result.append(p);
-                }
-                if (x != restParts.length - 1) {
-                    result.append("/");
-                }
-            }
-            if (query[0].endsWith("/")) {
-                result.append("/");
-            }
-            if (query.length == 2) {
-                // handle query string
-                result.append("?");
-                handleQuery(result, query[1]);
-            }
-
-            return URI.create(result.toString()).toASCIIString();
+        if (isAscii(value)) {
+            return value;
         }
-        return iriString;
+
+        URI uri = URI.create(value);
+        // URI.getHost() can be null for an internationalized name. Isolate the
+        // host in the raw authority without decoding user info or changing the port.
+        String authority = uri.getRawAuthority();
+        if (authority == null || isAscii(authority)) {
+            return uri.toASCIIString();
+        }
+        int start = authority.lastIndexOf('@') + 1;
+        if (authority.startsWith("[", start)) {
+            return uri.toASCIIString();
+        }
+        int port = authority.indexOf(':', start);
+        int end = port < 0 ? authority.length() : port;
+        String host = authority.substring(start, end);
+        if (isAscii(host)) {
+            return uri.toASCIIString();
+        }
+        int offset = value.indexOf("//") + 2;
+        String converted = value.substring(0, offset + start) + unicodeToASCII(host) + value.substring(offset + end);
+        return URI.create(converted).toASCIIString();
     }
 
     /**
@@ -101,29 +78,21 @@ public class AbsoluteIris {
         return value.codePoints().allMatch(ch -> ch < 0x7F);
     }
 
-    /**
-     * Ensures that the query parameters are properly URL encoded.
-     * 
-     * @param result the string builder to add to
-     * @param query the query string
-     */
-    static void handleQuery(StringBuilder result, String query) {
-        String[] queryParts = query.split("&");
-        for (int y = 0; y < queryParts.length; y++) {
-            String queryPart = queryParts[y];
+    private static final String HEX = "0123456789ABCDEF";
 
-            String[] nameValue = queryPart.split("=");
-            try {
-                result.append(URLEncoder.encode(nameValue[0], "UTF-8"));
-                if (nameValue.length == 2) {
-                    result.append("=");
-                    result.append(URLEncoder.encode(nameValue[1], "UTF-8"));
-                }
-            } catch (UnsupportedEncodingException e) {
-                throw new IllegalArgumentException(e);
-            }
-            if (y != queryParts.length - 1) {
-                result.append("&");
+    // RFC 3986 section 3.4 allows '=' and '&' as data. Treat the query as a
+    // single component so signed URLs retain their exact delimiters and escapes.
+    static void handleQuery(StringBuilder result, String query) {
+        byte[] bytes = query.getBytes(StandardCharsets.UTF_8);
+        for (int i = 0; i < bytes.length; i++) {
+            int c = bytes[i] & 0xff;
+            boolean escape = c == '%' && i + 2 < bytes.length
+                    && Character.digit(bytes[i + 1], 16) >= 0 && Character.digit(bytes[i + 2], 16) >= 0;
+            if (escape || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+                    || "-._~!$&'()*+,;=:@/?".indexOf(c) >= 0) {
+                result.append((char) c);
+            } else {
+                result.append('%').append(HEX.charAt(c >>> 4)).append(HEX.charAt(c & 0xf));
             }
         }
     }
@@ -137,6 +106,14 @@ public class AbsoluteIris {
         } catch (final RuntimeException e) {
             // Some JDKs throw a plain RuntimeException for overlong labels.
             return input;
+        }
+        // IDN mapping can introduce URI delimiters. A converted host must
+        // remain a single host when the URI is parsed again.
+        for (int i = 0; i < ascii.length(); i++) {
+            char ch = ascii.charAt(i);
+            if (ch <= ' ' || ch == 0x7f || "/?#@:[]\\%".indexOf(ch) >= 0) {
+                throw new IllegalArgumentException("Invalid character in converted IRI host");
+            }
         }
         if (IDNBUGHOLDER.IDN_TOASCII_PRESERVES_TRAILING_DOTS) {
             return ascii;

@@ -45,6 +45,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- Schema URLs now preserve valid query escapes, literal plus signs, repeated or trailing equals signs and empty parameters. Spaces are encoded as `%20`. Internationalized hosts are converted to ASCII even when a port is present or the path or query contains a colon. These changes can alter the URL requested by `IriResourceLoader`. [#1495](https://github.com/networknt/json-schema-validator/issues/1495)
 - Schema IRI conversion now falls back to the original host when the JDK cannot convert an overlong Unicode label, avoiding an unexpected `RuntimeException` on JDK 25. [#1477](https://github.com/networknt/json-schema-validator/issues/1477)
 - Item walk listeners now receive the index in the evaluation path for `prefixItems` in both `onWalkStart` and `onWalkEnd`, including when an item is missing. For example, the first item's path is `/prefixItems/0`. [#1488](https://github.com/networknt/json-schema-validator/issues/1488)
 - Walk listeners now receive the dependency name in the evaluation path under `dependentSchemas` when validation is disabled or the instance value is missing. [#1481](https://github.com/networknt/json-schema-validator/issues/1481)
