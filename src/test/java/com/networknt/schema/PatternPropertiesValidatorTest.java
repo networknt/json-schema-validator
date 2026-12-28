@@ -17,17 +17,27 @@
 package com.networknt.schema;
 
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.networknt.schema.output.OutputUnit;
 import com.networknt.schema.regex.JoniRegularExpressionFactory;
+import com.networknt.schema.serialization.JsonMapperFactory;
+import com.networknt.schema.walk.ApplyDefaultsStrategy;
+import com.networknt.schema.walk.KeywordWalkHandler;
+import com.networknt.schema.walk.WalkEvent;
+import com.networknt.schema.walk.WalkFlow;
+import com.networknt.schema.walk.WalkListener;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -153,6 +163,101 @@ class PatternPropertiesValidatorTest extends BaseJsonSchemaValidatorTest {
         all.add("valid_array");
         all.add("valid_string");
         assertTrue(patternProperties.containsAll(all));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void walkVisitsEveryMatchingSchemaAtThePropertyLocation(boolean validate) {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema("""
+                {"patternProperties":{"^x":{"type":"integer"},"z$":{"type":"string"}}}
+                """);
+        String input = """
+                {"xz":1,"x":2,"other":false}
+                """;
+        List<String> visits = new ArrayList<>();
+        List<Integer> errorCounts = new ArrayList<>();
+        WalkListener listener = new WalkListener() {
+            @Override
+            public WalkFlow onWalkStart(WalkEvent event) {
+                visits.add(event.getEvaluationPath() + " " + event.getInstanceLocation());
+                return WalkFlow.CONTINUE;
+            }
+
+            @Override
+            public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                errorCounts.add(errors.size());
+            }
+        };
+        Result result = schema.walk(input, InputFormat.JSON, validate, context -> context.walkConfig(config ->
+                config.keywordWalkHandler(KeywordWalkHandler.builder().keywordWalkListener("type", listener).build())));
+        assertEquals(List.of("/patternProperties/^x /xz", "/patternProperties/z$ /xz", "/patternProperties/^x /x"),
+                visits);
+        assertEquals(List.of(0, validate ? 1 : 0, 0), errorCounts);
+        assertEquals(validate ? 1 : 0, result.getErrors().size());
+        if (validate) {
+            Error error = result.getErrors().get(0);
+            assertEquals("/patternProperties/z$/type", error.getEvaluationPath().toString());
+            assertEquals("/xz", error.getInstanceLocation().toString());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void walkAppliesNestedDefaultsOnlyToMatchedProperties(boolean validate) {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7).getSchema("""
+                {"patternProperties":{"^x":{"properties":{"added":{"default":1}}}}}
+                """);
+        JsonNode input = JsonMapperFactory.getInstance().readTree("""
+                {"x":{},"other":{}}
+                """);
+        schema.walk(input, validate, context -> context.walkConfig(config -> config.applyDefaultsStrategy(
+                ApplyDefaultsStrategy.builder().applyPropertyDefaults(true).build())));
+        assertEquals(JsonMapperFactory.getInstance().readTree("""
+                {"x":{"added":1},"other":{}}
+                """), input);
+    }
+
+    @Test
+    void listenerCanAddAPropertyAndSkipOnlyTheCurrentMatch() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema("""
+                {"patternProperties":{"^x":{"type":"integer"}}}
+                """);
+        WalkListener listener = new WalkListener() {
+            @Override
+            public WalkFlow onWalkStart(WalkEvent event) {
+                if ("/x1".equals(event.getInstanceLocation().toString())) {
+                    ((ObjectNode) event.getRootNode()).put("x3", false);
+                    return WalkFlow.SKIP;
+                }
+                return WalkFlow.CONTINUE;
+            }
+
+            @Override
+            public void onWalkEnd(WalkEvent event, List<Error> errors) {
+            }
+        };
+        JsonNode input = JsonMapperFactory.getInstance().readTree("""
+                {"x1":false,"x2":false}
+                """);
+        Result result = schema.walk(input, true, context -> context.walkConfig(config ->
+                config.keywordWalkHandler(KeywordWalkHandler.builder().keywordWalkListener("type", listener).build())));
+        assertTrue(input.has("x3"));
+        assertEquals(1, result.getErrors().size());
+        assertEquals("/x2", result.getErrors().get(0).getInstanceLocation().toString());
+    }
+
+    @Test
+    void validatingWalkMarksOnlyMatchedPropertiesAsEvaluated() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema("""
+                {"patternProperties":{"^x":{"type":"integer"}},"unevaluatedProperties":false}
+                """);
+        String input = """
+                {"x":1,"other":2}
+                """;
+        List<Error> errors = schema.walk(input, InputFormat.JSON, true).getErrors();
+        assertEquals(1, errors.size());
+        assertEquals("unevaluatedProperties", errors.get(0).getKeyword());
+        assertEquals("other", errors.get(0).getProperty());
     }
 
     @Test

@@ -116,11 +116,17 @@ class RegexStepBudgetTest {
                 () -> schema.validate(context(10_000), node(hostile)));
         assertEquals(LimitKind.REGEX_STEPS, failure.getLimitKind());
 
-        ExecutionContext walkContext = context(10_000);
+        // Both keywords now match property names during a non-validating walk.
+        // Exercise each directly so one cannot exhaust the budget before the other runs.
+        JsonNode input = node(hostile);
         NodePath root = new NodePath(PathType.JSON_POINTER);
-        ValidationLimitExceededException walkFailure = assertThrows(ValidationLimitExceededException.class,
-                () -> schema.walk(walkContext, node(hostile), node(hostile), root, false));
-        assertEquals(LimitKind.REGEX_STEPS, walkFailure.getLimitKind());
+        for (String keyword : new String[] { "patternProperties", "additionalProperties" }) {
+            KeywordValidator validator = schema.getValidators().stream()
+                    .filter(v -> keyword.equals(v.getKeyword())).findFirst().orElseThrow();
+            ValidationLimitExceededException walkFailure = assertThrows(ValidationLimitExceededException.class,
+                    () -> validator.walk(context(10_000), input, input, root, false));
+            assertEquals(LimitKind.REGEX_STEPS, walkFailure.getLimitKind());
+        }
     }
 
     @Test
