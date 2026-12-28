@@ -102,8 +102,8 @@ public class PrefixItemsValidator extends BaseKeywordValidator {
                     if (n != null) {
                         // Defaults only set if array index is explicitly null
                         if (n.isNull() && defaultNode != null) {
-                            array.set(i, defaultNode);
-                            n = defaultNode;
+                            n = defaultNode.deepCopy();
+                            array.set(i, n);
                         }
                     }
                 }

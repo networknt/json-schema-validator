@@ -256,8 +256,8 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
                     JsonNode n = arrayNode.get(i);
                     if (n != null) {
                         if (n.isNull() && defaultNode != null) {
-                            arrayNode.set(i, defaultNode);
-                            n = defaultNode;
+                            n = defaultNode.deepCopy();
+                            arrayNode.set(i, n);
                         }
                     }
                     walkSchema(executionContext, this.schema, n, rootNode, instanceLocation.append(i), shouldValidateSchema, KeywordType.ITEMS_LEGACY.getValue());
@@ -279,8 +279,8 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
                     }
                     if (n != null) {
                         if (n.isNull() && defaultNode != null) {
-                            arrayNode.set(i, defaultNode);
-                            n = defaultNode;
+                            n = defaultNode.deepCopy();
+                            arrayNode.set(i, n);
                         }
                     }
                     executionContext.evaluationPathAddLast(i);
@@ -316,8 +316,8 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
                         }
                         if (n != null) {
                             if (n.isNull() && defaultNode != null) {
-                                arrayNode.set(i, defaultNode);
-                                n = defaultNode;
+                                n = defaultNode.deepCopy();
+                                arrayNode.set(i, n);
                             }
                         }
                         walkSchema(executionContext, this.additionalSchema, n, rootNode, instanceLocation.append(i),
