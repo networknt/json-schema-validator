@@ -375,7 +375,7 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
             }
             executionContext.getWalkConfig().getItemWalkHandler().postWalk(executionContext, keyword,
                     node, rootNode, instanceLocation, walkSchema, this,
-                    executionContext.getErrors().subList(currentErrors, executionContext.getErrors().size()));
+                    executionContext.getErrorsSince(currentErrors));
         } finally {
             if (additionalItems) {
                 executionContext.evaluationPathRemoveLast();

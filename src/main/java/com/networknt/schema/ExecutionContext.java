@@ -19,6 +19,7 @@ package com.networknt.schema;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -34,6 +35,147 @@ import com.networknt.schema.walk.WalkConfig;
  * Stores the execution context for the validation run.
  */
 public class ExecutionContext {
+    // Contexts are confined to one execution at a time. Cached schemas own no accounting.
+    private EvaluationState evaluationState;
+    private ValidationLimitExceededException evaluationAbort;
+
+    private static final class EvaluationState {
+        private final long maxSteps;
+        private final int maxDepth;
+        private long admittedSteps;
+        private long activeDepth;
+
+        private EvaluationState(ExecutionConfig config) {
+            this.maxSteps = config.getMaxEvaluationSteps();
+            this.maxDepth = config.getMaxEvaluationDepth();
+        }
+    }
+
+    void enterEvaluation(SchemaLocation schemaLocation, NodePath instanceLocation, NodePath rootPath) {
+        checkEvaluationAborted();
+        if (evaluationState == null) {
+            if (!evaluationSchema.isEmpty()) {
+                // An execution that started unlimited stays unlimited, even if a
+                // callback changes configuration. No per-execution state is allocated.
+                return;
+            }
+            if (getExecutionConfig().getMaxEvaluationSteps() == 0
+                    && getExecutionConfig().getMaxEvaluationDepth() == 0) {
+                evaluationPath = rootPath;
+                return;
+            }
+            evaluationState = new EvaluationState(getExecutionConfig());
+        }
+        EvaluationState state = evaluationState;
+        NodePath path = state.activeDepth == 0 || evaluationPath == null ? rootPath : evaluationPath;
+        if (state.maxDepth != 0 && state.activeDepth >= state.maxDepth) {
+            abortEvaluation(ValidationLimitExceededException.LimitKind.EVALUATION_DEPTH, state.maxDepth,
+                    schemaLocation, instanceLocation, path);
+        }
+        admitStep(schemaLocation, instanceLocation, path, null);
+        state.activeDepth++;
+        // Only the outermost admitted entry initializes the path. Reentrant convenience
+        // calls must retain the active path and budget.
+        evaluationPath = path;
+    }
+
+    void admitKeyword(SchemaLocation schemaLocation, NodePath instanceLocation, String keyword) {
+        checkEvaluationAborted();
+        admitStep(schemaLocation, instanceLocation, evaluationPath, keyword);
+    }
+
+    boolean isEvaluationLimited() {
+        return evaluationState != null;
+    }
+
+    private void admitStep(SchemaLocation schemaLocation, NodePath instanceLocation, NodePath path, String keyword) {
+        EvaluationState state = evaluationState;
+        if (state.maxSteps != 0 && state.admittedSteps >= state.maxSteps) {
+            abortEvaluation(ValidationLimitExceededException.LimitKind.EVALUATION_STEPS, state.maxSteps,
+                    schemaLocation, instanceLocation, keyword == null ? path : path.append(keyword));
+        }
+        if (state.admittedSteps != Long.MAX_VALUE) {
+            state.admittedSteps++;
+        }
+    }
+
+    private void abortEvaluation(ValidationLimitExceededException.LimitKind kind, long limit,
+            SchemaLocation schemaLocation, NodePath instanceLocation, NodePath path) {
+        evaluationAbort = new ValidationLimitExceededException(kind, limit, evaluationState.admittedSteps,
+                evaluationState.activeDepth, schemaLocation, instanceLocation, path);
+        throw evaluationAbort;
+    }
+
+    void exitEvaluation() {
+        if (evaluationState == null) {
+            return;
+        }
+        if (--evaluationState.activeDepth == 0) {
+            evaluationState = null;
+        }
+        // Also catches extensions that swallowed exhaustion on the last dispatch.
+        checkEvaluationAborted();
+    }
+
+    void checkEvaluationAborted() {
+        if (evaluationAbort != null) {
+            throw evaluationAbort;
+        }
+    }
+
+    /**
+     * Indicates that evaluation stopped without a validity verdict. In particular,
+     * post-walk listeners must check this before interpreting their error slice.
+     *
+     * @return true once this context has exhausted a limit
+     */
+    public boolean isEvaluationAborted() {
+        return evaluationAbort != null;
+    }
+
+    /**
+     * Gets the incomplete-execution outcome, including the denied attempt's locations.
+     * This remains available during unwinding and after the context becomes terminal.
+     *
+     * @return the limit exception, or null if no limit was exhausted
+     */
+    public ValidationLimitExceededException getEvaluationAbort() {
+        return evaluationAbort;
+    }
+
+    void preserveEvaluationAbort(Throwable failure) {
+        if (evaluationAbort != null) {
+            if (failure != evaluationAbort && !referencesAbort(failure)) {
+                evaluationAbort.addSuppressed(failure);
+            }
+            throw evaluationAbort;
+        }
+    }
+
+    // A reference back to the abort would leave its serialization proxy in the
+    // throwable graph during deserialization. Other failures may be cyclic too.
+    private boolean referencesAbort(Throwable failure) {
+        IdentityHashMap<Throwable, Boolean> seen = new IdentityHashMap<>();
+        ArrayDeque<Throwable> pending = new ArrayDeque<>();
+        pending.push(failure);
+        while (!pending.isEmpty()) {
+            Throwable current = pending.pop();
+            if (current == evaluationAbort) {
+                return true;
+            }
+            if (seen.put(current, Boolean.TRUE) == null) {
+                Throwable cause = current.getCause();
+                if (cause != null) {
+                    pending.push(cause);
+                }
+                for (Throwable suppressed : current.getSuppressed()) {
+                    pending.push(suppressed);
+                }
+            }
+        }
+        return false;
+    }
+
     private ExecutionConfig executionConfig;
     private WalkConfig walkConfig = null;
     private CollectorContext collectorContext = null;
@@ -44,7 +186,7 @@ public class ExecutionContext {
     // The active schema's list, even while a keyword installs a temporary one.
     List<Error> evaluationErrors;
 
-    private final DiscriminatorMapping discriminatorMapping;
+    private DiscriminatorMapping discriminatorMapping;
 
     NodePath evaluationPath;
     final ArrayDeque<Schema> evaluationSchema = new ArrayDeque<>(64);
@@ -131,6 +273,78 @@ public class ExecutionContext {
      * This valid is determined by the previous validator.
      */
     private Boolean failFast = null;
+
+    NestedEvaluation nestedEvaluation(OutputFormat<?> format) {
+        checkEvaluationAborted();
+        return evaluationSchema.isEmpty() ? null : new NestedEvaluation(format);
+    }
+
+    // A formatted call from a keyword or listener shares the active budget.
+    // Restore both the configuration and the possibly unset fail-fast override.
+    final class NestedEvaluation implements AutoCloseable {
+        private final ExecutionConfig callerConfig = executionConfig;
+        private final Boolean callerFailFast = failFast;
+        private final NodePath callerPath = evaluationPath;
+        private final List<Error> callerErrors = errors;
+        private final WalkConfig callerWalkConfig = walkConfig;
+        private EvaluationAnnotations callerAnnotations = annotations;
+        private final DiscriminatorMapping callerMapping = discriminatorMapping;
+        private final boolean predicate;
+        private final boolean structuredOutput;
+
+        private NestedEvaluation(OutputFormat<?> format) {
+            predicate = format instanceof OutputFormat.Boolean || format instanceof OutputFormat.Flag;
+            structuredOutput = format instanceof OutputFormat.List || format instanceof OutputFormat.Hierarchical;
+            // Formatted calls evaluate independent nodes at the same root instance location.
+            discriminatorMapping = new DiscriminatorMapping(new HashMap<>());
+            errors = new ArrayList<>();
+            failFast = null;
+            if (predicate || structuredOutput) {
+                annotations = null;
+            }
+        }
+
+        // Format only this call's errors. Publish them only after successful formatting.
+        void complete() {
+            checkEvaluationAborted();
+            // Structured output formats must see only this call's annotations. After
+            // formatting, publish them to the parent for unevaluated keywords and rollback.
+            if (structuredOutput && annotations != null) {
+                if (callerAnnotations == null) {
+                    callerAnnotations = annotations;
+                } else {
+                    callerAnnotations.merge(annotations);
+                }
+            }
+            if (errors.isEmpty()) {
+                return;
+            }
+            // A keyword may explicitly install a private list to inspect a probe's diagnostics.
+            if (callerErrors != evaluationErrors) {
+                callerErrors.addAll(errors);
+            } else if (!predicate) {
+                if (callerFailFast != null ? callerFailFast : callerConfig.isFailFast()) {
+                    Error first = errors.get(0);
+                    callerErrors.add(first);
+                    throw new FailFastAssertionException(first);
+                }
+                callerErrors.addAll(errors);
+            }
+        }
+
+        @Override
+        public void close() {
+            walkConfig = callerWalkConfig;
+            discriminatorMapping = callerMapping;
+            if (predicate || structuredOutput) {
+                annotations = callerAnnotations;
+            }
+            executionConfig = callerConfig;
+            failFast = callerFailFast;
+            evaluationPath = callerPath;
+            errors = callerErrors;
+        }
+    }
 
     /**
      * Creates an execution context.
@@ -234,6 +448,16 @@ public class ExecutionContext {
     private static final class EvaluationAnnotations extends Annotations {
         private final List<Annotation> pending = new ArrayList<>();
 
+        void merge(EvaluationAnnotations child) {
+            for (List<Annotation> group : child.asMap().values()) {
+                for (Annotation annotation : group) {
+                    super.put(annotation);
+                }
+            }
+            // Failed branches already invalidated and removed their pending entries.
+            pending.addAll(child.pending);
+        }
+
         @Override
         public void put(Annotation annotation) {
             super.put(annotation);
@@ -262,6 +486,7 @@ public class ExecutionContext {
     }
 
     public Annotations getAnnotations() {
+        checkEvaluationAborted();
         if (this.annotations == null) {
             this.annotations = new EvaluationAnnotations();
         }
@@ -300,8 +525,27 @@ public class ExecutionContext {
         this.failFast = failFast;
     }
 
+    /**
+     * Gets the current assertion diagnostics. Exhausted contexts have no result.
+     * Previously obtained references must be discarded if evaluation aborts.
+     *
+     * @return the assertion diagnostics
+     * @throws ValidationLimitExceededException if evaluation was aborted
+     */
     public List<Error> getErrors() {
+        checkEvaluationAborted();
         return this.errors;
+    }
+
+    /**
+     * Returns the walk listener slice, allowing for a listener that cleared errors.
+     *
+     * @param start error count at the start of the walk
+     * @return the remaining errors since that offset
+     */
+    public List<Error> getErrorsSince(int start) {
+        List<Error> current = getErrors();
+        return current.subList(Math.min(start, current.size()), current.size());
     }
 
     public void addError(Error error) {

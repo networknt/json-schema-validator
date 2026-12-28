@@ -9,6 +9,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Breaking changes
 
+- Nested formatted `validate` and `walk` calls now return only their own diagnostics, even when execution limits are disabled. Nested calls isolate discriminator mappings, and `LIST` and `HIERARCHICAL` output excludes earlier annotations. Use `BOOLEAN` or `FLAG` for independent checks. Ignoring their verdict no longer fails the enclosing schema or marks its properties as evaluated. Other formats, including `RESULT`, contribute their errors to the caller and respect its fail-fast setting. See [Validation execution limits](doc/validation-execution-limits.md#nested-calls).
 - Relative `$ref` and `$id` values now resolve against the base directory even for single-segment bases. For example, `/main.json` plus `child.json` gives `/child.json` instead of `/main.json/child.json`. A root-relative reference such as `/child.json` also stays at the root when the base is `dir/main.json`. A query-only reference keeps the base path, so `?v=2` against `https://b.com/d/x.json?v=1` gives `https://b.com/d/x.json?v=2` instead of `https://b.com/d/?v=2`. Slashes and dot segments in queries and fragments no longer affect the path. Sibling references preserve the base directory as written. Only a `..` that reaches a dot segment in the base directory resolves it. A final `.` or `..` keeps the trailing slash. Update resource map keys and ID mappings that relied on the previous results. [#1463](https://github.com/networknt/json-schema-validator/issues/1463)
 - With format assertions enabled, `duration` now rejects skipped components in strict mode (the default), following RFC 3339 Appendix A. For example, `P1Y2D` skips months and `PT1H2S` skips minutes. Use `strict("duration", false)` to continue accepting these forms. Both modes now reject empty durations and empty time parts ending in lowercase `p` or `t`, such as `p`, `pt`, `p1dt` and `P1Yt`. [#1400](https://github.com/networknt/json-schema-validator/pull/1400)
 - With fail-fast enabled, a validating `walk` now returns the first validation error instead of throwing `FailFastAssertionException`. If you relied on catching that exception, check `result.getErrors().isEmpty()` before accepting the input. A nonempty list means validation failed. [#1388](https://github.com/networknt/json-schema-validator/pull/1388)
@@ -55,6 +56,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Added
 
+- Backport opt-in `ExecutionConfig.maxEvaluationSteps` and `maxEvaluationDepth` for validation and schema walking. Both default to unlimited. Exhaustion throws `ValidationLimitExceededException`. See [Validation execution limits](doc/validation-execution-limits.md) for accounting and compatibility. (#1276, #1289)
 - Pin public JSON/YAML mapper tree-deserializer delegation with regression tests and document the required checks for Jackson upgrades. [#1363](https://github.com/networknt/json-schema-validator/issues/1363)
 
 ### Changed
