@@ -65,8 +65,17 @@ public class MultipleOfValidator extends BaseKeywordValidator implements Keyword
         BigDecimal dividend;
         try {
             dividend = getDividend(node);
-        } catch (DividendOutOfRangeException e) {
-            NumericStringValue value = e.value;
+        } catch (NumberFormatException e) {
+            // A subclass may transform the result of super.getDividend(). Checking
+            // the original text here would silently bypass that transformation.
+            if (getClass() != MultipleOfValidator.class || !node.isString()) {
+                throw e;
+            }
+            String text = node.asString();
+            NumericStringValue value = NumericStringValue.parse(text.startsWith("+") ? text.substring(1) : text);
+            if (value == null) {
+                throw e;
+            }
             return isMultipleOf(value.absoluteCoefficient(), this.divisor.scale() + value.power(), this.denominator);
         }
         if (dividend == null) {
@@ -202,6 +211,9 @@ public class MultipleOfValidator extends BaseKeywordValidator implements Keyword
      * 
      * @param node the node
      * @return the dividend or null if the type is incorrect or the floating-point value is non-finite
+     * @throws NumberFormatException if a loose numeric string exceeds the BigDecimal range.
+     *         Only the built-in validator handles this during validation. Subclasses retain
+     *         the exception so their conversion logic is never bypassed.
      */
     protected BigDecimal getDividend(JsonNode node) {
         if (node.isNumber()) {
@@ -218,29 +230,8 @@ public class MultipleOfValidator extends BaseKeywordValidator implements Keyword
             return BigDecimal.valueOf(node.doubleValue());
         } else if (this.schemaContext.getSchemaRegistryConfig().isTypeLoose()
                 && JsonNodeTypes.isNumber(node, this.schemaContext.getSchemaRegistryConfig())) {
-            String text = node.asString();
-            try {
-                return new BigDecimal(text);
-            } catch (NumberFormatException e) {
-                NumericStringValue value = NumericStringValue.parse(text.startsWith("+") ? text.substring(1) : text);
-                if (value == null) {
-                    throw e;
-                }
-                throw new DividendOutOfRangeException(value, e);
-            }
+            return new BigDecimal(node.asString());
         }
         return null;
-    }
-
-    // Preserve the BigDecimal hook and distinguish overflow from errors thrown by custom overrides.
-    private static final class DividendOutOfRangeException extends NumberFormatException {
-        private static final long serialVersionUID = 1L;
-        private final transient NumericStringValue value;
-
-        DividendOutOfRangeException(NumericStringValue value, NumberFormatException cause) {
-            super(cause.getMessage());
-            initCause(cause);
-            this.value = value;
-        }
     }
 }

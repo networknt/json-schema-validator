@@ -13,7 +13,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 ### Fixed
 
 - Walking with property or array defaults now inserts a copy of the `default` value. Changing an object or array in the walked document no longer changes the schema or the defaults applied to later documents.
-- With `typeLoose` enabled, `multipleOf` now checks numeric strings with exponents outside the `BigDecimal` range exactly instead of throwing `NumberFormatException`. [#1517](https://github.com/networknt/json-schema-validator/issues/1517)
+- With `typeLoose` enabled, the built-in `multipleOf` validator now checks numeric strings with exponents outside the `BigDecimal` range exactly instead of throwing `NumberFormatException`. Subclasses retain the previous exception behavior. [#1517](https://github.com/networknt/json-schema-validator/issues/1517)
 - Walk each matching `patternProperties` schema so child keyword listeners run and configured defaults apply to matching values, with or without validation.
 - Allow child listeners to add properties during `additionalProperties` walks without interrupting traversal of the original properties.
 - With an integer bound and `"type": "integer"`, or a `type` array that lists `integer`, `maximum`, `minimum`, `exclusiveMaximum` and `exclusiveMinimum` now compare a fractional number exactly instead of truncating it. With `["integer", "number"]`, `5.5` no longer passes `"maximum": 5`; with `"type": "integer"` it now reports `maximum` in addition to `type`. A floating-point value outside the `long` range, such as `1e20`, gets a normal result instead of throwing `JsonNodeException`.
