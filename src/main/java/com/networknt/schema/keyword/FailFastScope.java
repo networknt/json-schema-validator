@@ -35,10 +35,6 @@ final class FailFastScope implements AutoCloseable {
         context.setFailFast(false);
     }
 
-    boolean wasFailFast() {
-        return failFast;
-    }
-
     @Override
     public void close() {
         context.setFailFast(failFast);
