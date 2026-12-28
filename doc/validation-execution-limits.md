@@ -30,6 +30,7 @@ These limits do not provide a wall-clock timeout, heap quota, primitive-operatio
 | --- | --- | --- | --- |
 | `maxEvaluationSteps` | `long` | `0` | Maximum admitted schema-entry and keyword-dispatch steps; zero means unlimited. |
 | `maxEvaluationDepth` | `int` | `0` | Maximum simultaneously active schema evaluation frames, including the root; zero means unlimited. |
+| `maxErrors` | `int` | `0` | Maximum errors in the result list. Zero means unlimited. |
 | `maxRegexSteps` | `long` | `0` | Maximum regular-expression steps (character reads by the JDK regex engine) shared across every `pattern` and `patternProperties` match in one execution, including the sibling `patternProperties` check in `additionalProperties`; zero means unlimited. Exhausting it aborts with `LimitKind.REGEX_STEPS`, never a pass or a failure. This bounds backtracking that reads input but is **not a hard bound on match time**: the JDK matcher does not read a character on every step, so backtracking that only branches at the end of the input (for example many optional groups before a failing lookahead) reaches no `CharSequence` method, is not charged, and can still run long even with a small budget. Engines that do not read through a `CharSequence` (Joni, GraalJS) ignore the budget. A direct keyword-validator call outside a schema execution has no execution to share, so it is limited per match rather than per call. |
 
 Negative values are rejected when configuration is built. These are application policy options, not schema keywords. There is no universal finite default: valid workload sizes and recursion patterns vary.
@@ -43,6 +44,7 @@ SchemaRegistry registry = SchemaRegistry.withDefaultDialect(
                 .executionContextCustomizer((context, schemaContext) ->
                         context.executionConfig(config -> config
                                 .maxEvaluationSteps(10_000)
+                                .maxErrors(100)
                                 .maxEvaluationDepth(64)))
                 .build()));
 ```
@@ -62,13 +64,21 @@ try {
 
 The example values illustrate syntax; they are not safe defaults or capacity recommendations. Depth includes schema wrappers and references, rather than just JSON nesting. Calibrate against representative valid and invalid workloads.
 
-Effective limits are snapshotted at the first schema entry after registry, output-format (where applicable), and per-call customization. Output-format configuration copies retain the limits. Changes inside callbacks cannot replenish, disable, or enable the active budget. If execution starts with both limits unset, nested calls stay unlimited; a later independent call uses the new policy.
+Effective limits are snapshotted at the first schema entry after registry, output-format (where applicable), and per-call customization. Output-format configuration copies retain the limits. Changes inside callbacks cannot replenish, disable, or enable the active budget. If execution starts with all limits unset, nested calls stay unlimited; a later independent call uses the new policy.
+
+### Reported errors
+
+With `maxErrors(100)`, validation can return exactly 100 errors. The 101st reported error aborts evaluation with `LimitKind.ERRORS`. Its locations identify where the limit was exceeded. Errors retained from an earlier call on the same context count toward the limit. If they already exceed it, the next execution aborts at entry.
+
+A failed alternative can produce many diagnostics before a later alternative matches. Each temporary list keeps at most the configured number plus one diagnostic to locate an overflow. Only errors that reach the result list count. For example, an `anyOf` that eventually matches discards all its failed alternatives' errors. Listeners may see only a prefix of temporary diagnostics.
+
+Use `ExecutionContext.addError` in extensions to check capacity before appending. Direct edits through a mutable list or a walk listener's slice can allocate beyond the limit. The result size is checked again before the execution completes. The limit bounds neither total heap usage nor the work needed to evaluate alternatives.
 
 ### Subclass builders
 
 The existing seven-argument protected constructor retains unlimited behavior. Its arguments contain no limit values, so an overriding subclass builder that still calls it cannot preserve inherited limit settings automatically.
 
-Subclass builders supporting these options must use the protected constructor accepting `BuilderSupport<?>` or the ten-argument overload accepting `maxRegexSteps`. The nine-argument overload accepts only `maxEvaluationSteps` and `maxEvaluationDepth` and leaves regex matching unlimited. The `BuilderSupport<?>` constructor snapshots and validates all inherited options:
+Subclass builders supporting these options must use the protected constructor accepting `BuilderSupport<?>` or the eleven-argument overload accepting `maxRegexSteps` and `maxErrors`. The ten-argument overload leaves error collection unlimited. The nine-argument overload accepts only `maxEvaluationSteps` and `maxEvaluationDepth` and leaves regex matching unlimited. The `BuilderSupport<?>` constructor snapshots and validates all inherited options:
 
 ```java
 class CustomExecutionConfig extends ExecutionConfig {
@@ -106,7 +116,7 @@ For walking, dispatch is charged before its pre-walk listener. Skipping the keyw
 
 At schema entry, depth is checked before steps; the root has depth 1. The proposed frame is admitted before loading its validators or changing schema/path stacks. A capacity of `N` allows exactly `N` steps; attempt `N + 1` throws before that attempt's evaluation work. Rejected attempts do not count as admitted work. Active depth is decremented on every exit.
 
-Bounded step counters never increment past their limit. With only a depth limit enabled, diagnostic step counts saturate at `Long.MAX_VALUE`. If both limits are zero, no accounting state is allocated and no step/depth counters or keyword-admission calls run. Validation and walking retain one method frame per schema entry.
+Bounded step counters never increment past their limit. With only a depth limit enabled, diagnostic step counts saturate at `Long.MAX_VALUE`. If all limits are zero, no accounting state is allocated and no step/depth counters or keyword-admission calls run. Validation and walking retain one method frame per schema entry.
 
 Step totals describe dispatch boundaries, not CPU instructions or allocated errors. Internal changes may change totals; applications should not assume release-stable counts for arbitrary schemas. Very high configured depth limits and custom code can still overflow the Java stack.
 
@@ -114,7 +124,14 @@ Step totals describe dispatch boundaries, not CPU instructions or allocated erro
 
 Mutable accounting belongs to `ExecutionContext`, not a cached schema, registry, static field, or thread-local. A shared schema can run concurrently with separate contexts; each context is confined to one execution at a time.
 
-Nested references, applicators, and listeners using the same context share an active limited execution. During that execution, reentrant convenience calls retain the caller's evaluation path rather than resetting it. Unlimited convenience calls retain their legacy root-path initialization. A callback creating a different context starts an independent execution.
+### Nested calls
+
+Nested references, applicators, and listeners using the same context share an execution budget and retain the caller's evaluation path. A callback creating a different context starts an independent execution.
+
+Nested formatted `validate` and `walk` calls return only their own errors and restore the caller's execution configuration, walk listeners, and fail-fast setting. Each such call has independent discriminator mappings because it can evaluate a different node at the root instance location. This applies even with all limits disabled.
+
+- Use `BOOLEAN` or `FLAG` to test a condition. The verdict is returned even when the caller is fail-fast. These checks isolate annotations and leave the enclosing schema's errors unchanged. A custom keyword that explicitly installs a private error list can still inspect the diagnostics in that list before restoring the original.
+- All other formats delegate validation. Nested `LIST` and `HIERARCHICAL` output includes only annotations collected by that call. After formatting, the nested call contributes its annotations and errors to the caller. Delegated errors count toward the caller’s `maxErrors` limit as they are copied. Predicate errors do not consume that capacity. A fail-fast caller stops at the first delegated error. A nested `Result.getErrors()` retains the nested list independently of later changes to the caller's errors.
 
 Normal completion and ordinary fail-fast unwinding release accounting so a subsequent independent call gets a fresh budget. This does not change existing requirements for managing retained errors and annotations when reusing a context.
 
@@ -128,15 +145,15 @@ Public `getErrors()` and `getAnnotations()` throw the original exception after a
 
 Post-walk callbacks for admitted keywords retain their cleanup lifecycle while an abort unwinds. Listeners must check `event.getExecutionContext().isEvaluationAborted()` before interpreting their diagnostic slice. During an abort the supplied slice is empty because partial diagnostics are not a verdict; `getEvaluationAbort()` provides the reason and denied locations.
 
-Completed walks retain their existing diagnostic-slice semantics. The schema captures the original error-list identity and slice start. Applicators restore temporary branch lists in `finally`; an extension that fails to restore its replacement list is rejected instead of silently clamping the slice offset onto a different list. Unfinished branch errors are not merged into their parent.
+With any limit enabled, listeners must not replace the error list with `setErrors`. A keyword using a temporary list must restore the original in `finally`. The walk checks list identity before and after keyword post-walk listeners and throws `IllegalStateException` on replacement. Unfinished branch errors are discarded. With all limits disabled, a listener can replace or clear the list. Keyword, property, and item listeners receive a slice starting at the original offset or at the new end if the list is shorter.
 
-If a post-walk callback fails during a limit abort, the limit exception remains primary and the callback failure is suppressed. Callbacks can still block or perform expensive work; cleanup is not a wall-clock guarantee.
+If a post-walk callback fails during a limit abort, the limit exception remains primary. The callback failure is added as a suppressed exception unless its causes or suppressed exceptions already reference the abort. This avoids a cycle through the abort's serialization proxy. Callbacks can still block or perform expensive work.
 
 ## Exception diagnostics
 
 | Getter | Meaning |
 | --- | --- |
-| `getLimitKind()` | Nested `LimitKind.EVALUATION_STEPS`, `EVALUATION_DEPTH` or `REGEX_STEPS`. |
+| `getLimitKind()` | Nested `LimitKind.EVALUATION_STEPS`, `EVALUATION_DEPTH`, `REGEX_STEPS`, or `ERRORS`. |
 | `getLimit()` | Configured capacity for that kind. |
 | `getAdmittedSteps()` | Steps admitted before refusal; saturating when unbounded. |
 | `getActiveDepth()` | Frames already active at refusal. A denied schema entry would add one. |
@@ -146,7 +163,7 @@ Locations identify where execution stopped, not an invalid-instance assertion. T
 
 ## Validation and remaining work
 
-[ExecutionLimitsTest](../src/test/java/com/networknt/schema/ExecutionLimitsTest.java) and [Issue1276Test](../src/test/java/com/networknt/schema/Issue1276Test.java) cover configuration, exact boundaries, depth precedence, overflow, recursive alternatives, output/fail-fast behavior, static/dynamic/recursive references, annotations, walk listeners, reentrancy, terminal contexts, cleanup, swallowed exceptions, serialization, and independent concurrent contexts. A separate JVM with a 1 MB stack exercises deep unlimited validation.
+[MaxErrorsTest](../src/test/java/com/networknt/schema/MaxErrorsTest.java), [ExecutionLimitsTest](../src/test/java/com/networknt/schema/ExecutionLimitsTest.java), [NestedValidationTest](../src/test/java/com/networknt/schema/NestedValidationTest.java) and [Issue1276Test](../src/test/java/com/networknt/schema/Issue1276Test.java) cover configuration, exact boundaries, depth precedence, overflow, recursive alternatives, output/fail-fast behavior, static/dynamic/recursive references, annotations, walk listeners, reentrancy, terminal contexts, cleanup, swallowed exceptions, serialization, and independent concurrent contexts. A separate JVM with a 1 MB stack exercises deep unlimited validation.
 
 Compatibility verification runs full Maven checks on master's supported JDK 17, 21, and 25 matrix with limits unset in the existing schema suite.
 

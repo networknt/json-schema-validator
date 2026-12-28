@@ -20,6 +20,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import tools.jackson.databind.JsonNode;
+import com.networknt.schema.ExecutionConfig;
 import com.networknt.schema.ExecutionContext;
 import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaLocation;
@@ -37,15 +38,18 @@ public class ReadOnlyValidator extends BaseKeywordValidator {
         logger.debug("Loaded ReadOnlyValidator for property {} as {}", parentSchema, "read mode");
     }
 
+    boolean isRestricted(ExecutionConfig config) {
+        return ReadOnlyWriteOnlyPolicy.asserts(config.getReadOnly(), getSchemaNode());
+    }
+
     @Override
     public void validate(ExecutionContext executionContext, JsonNode node, JsonNode rootNode, NodePath instanceLocation) {
-        
-        if (Boolean.TRUE.equals(executionContext.getExecutionConfig().getReadOnly())) {
+        if (isRestricted(executionContext.getExecutionConfig())) {
             executionContext.addError(error().instanceNode(node).instanceLocation(instanceLocation)
-                    .evaluationPath(executionContext.getEvaluationPath()).locale(executionContext.getExecutionConfig().getLocale())
-                    .build());
+                    .evaluationPath(executionContext.getEvaluationPath())
+                    .locale(executionContext.getExecutionConfig().getLocale()).build());
         }
-        return;
+        putSchemaNodeAnnotation(executionContext, instanceLocation);
     }
 
 }

@@ -39,10 +39,11 @@ public class EmailValidator implements Serializable {
     private static final String SPECIAL_CHARS = "\\p{Cntrl}\\(\\)<>@,;:'\\\\\\\"\\.\\[\\]";
     // RFC 5321 section 4.1.2 permits quoted pairs only in quoted strings.
     private static final String VALID_CHARS = "[^\\s" + SPECIAL_CHARS + "]";
-    private static final String QUOTED_USER = "(\"(\\\\\"|[^\"])*\")";
+    private static final String QUOTED_USER = "\"(?:\\\\.|[^\"\\\\])*\"";
     private static final String WORD = "((" + VALID_CHARS + "|')+|" + QUOTED_USER + ")";
 
-    private static final String EMAIL_REGEX = "^(.+)@(\\S+)$";
+    // Only the local part can contain '@'. Keep retries from scanning across separators.
+    private static final String EMAIL_REGEX = "^(.+)@([^\\s@]+)$";
     private static final String IP_DOMAIN_REGEX = "^\\[(.*)\\]$";
     private static final String USER_REGEX = "^" + WORD + "(\\." + WORD + ")*$";
 

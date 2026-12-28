@@ -16,6 +16,7 @@
 
 package com.networknt.schema.format;
 
+import java.net.IDN;
 import java.util.regex.Pattern;
 
 import com.networknt.org.apache.commons.validator.routines.EmailValidator;
@@ -26,6 +27,7 @@ import com.networknt.schema.utils.Strings;
  * Format for idn-email.
  */
 public class IdnEmailFormat implements Format {
+    // RFC 5891 section 4.2.3.2 prohibits leading combining marks in domain labels.
     private static final Pattern LEADING_COMBINING_MARK = Pattern.compile("(?:^|[.\u3002\uff0e\uff61])\\p{M}");
 
     private final EmailValidator emailValidator;
@@ -40,15 +42,24 @@ public class IdnEmailFormat implements Format {
 
     @Override
     public boolean matches(ExecutionContext executionContext, String value) {
-        if (Strings.containsNonAsciiWhitespace(value)) {
+        if (Strings.containsNonAsciiWhitespace(value) || !this.emailValidator.isValid(value)) {
             return false;
         }
-        // RFC 5891 section 4.2.3.2 prohibits leading combining marks in domain labels.
-        int at = value == null ? -1 : value.lastIndexOf('@');
-        if (at >= 0 && LEADING_COMBINING_MARK.matcher(value).region(at + 1, value.length()).find()) {
+        String domain = value.substring(value.lastIndexOf('@') + 1);
+        if (!domain.contains("--") && domain.chars().allMatch(ch -> ch <= 0x7f)) {
+            return true;
+        }
+        // Check the original labels as well as the decoded ones. IDN conversion can
+        // remove a leading character (e.g. a soft hyphen) or decode an xn-- label.
+        if (LEADING_COMBINING_MARK.matcher(domain).find()) {
             return false;
         }
-        return this.emailValidator.isValid(value);
+        try {
+            String decoded = IDN.toUnicode(IDN.toASCII(domain));
+            return !LEADING_COMBINING_MARK.matcher(decoded).find();
+        } catch (IllegalArgumentException invalidDomain) {
+            return false;
+        }
     }
 
     @Override

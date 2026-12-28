@@ -587,10 +587,23 @@ The following is sample output from the Hierarchical format.
 | `locale`                      | The locale to use for generating messages in `Error`. Note that this value is copied from `SchemaRegistryConfig` for each execution.                                                                                            | `Locale.getDefault()` |
 | `failFast`                    | Whether to return failure immediately when an assertion is generated. Note that this value is copied from `SchemaRegistryConfig` for each execution but is automatically set to `true` for the Boolean and Flag output formats. | `false`               |
 | `formatAssertionsEnabled`     | The default is to generate format assertions from Draft 4 to Draft 7 and to only generate annotations from Draft 2019-09. Setting to `true` or `false` will override the default behavior.                                      | `null`                |
-| `readOnly`                    | Used to indicate that the property should not be sent as part of the request payload, but only in the response payload. This affects the `readOnly` keyword used for the OpenAPI dialect.                                       | `null`                |
-| `writeOnly`                   | Used to indicate that the property should not be sent as part of the response payload, but only in the request payload. This affects the `writeOnly` keyword used for the OpenAPI dialect.                                      | `null`                |
+| `readOnly` | When enabled, rejects supplied properties marked `readOnly: true` and permits their omission from `required`, `dependentRequired` and array-valued `dependencies`. | `null` |
+| `writeOnly` | When enabled, rejects supplied properties marked `writeOnly: true` and permits their omission from `required`, `dependentRequired` and array-valued `dependencies`. | `null` |
 | `maxEvaluationSteps`          | Maximum admitted schema-entry and keyword-dispatch steps per validation or walk execution. Zero means unlimited; negative values are rejected. See [Validation execution limits](doc/validation-execution-limits.md). | `0` |
 | `maxEvaluationDepth`          | Maximum simultaneously active schema evaluation frames, including the root, references, and schema wrappers. Zero means unlimited; negative values are rejected. | `0` |
+| `maxErrors`                   | Maximum reported errors. Discarded branch errors do not count. The next reported error aborts with `ValidationLimitExceededException` (`LimitKind.ERRORS`). Zero means unlimited. Negative values are rejected. | `0` |
+
+Collecting annotations reports the schema values of `readOnly` and `writeOnly` independently of the execution policies.
+When a policy is enabled, only the boolean `false` disables its assertion, even if the schema uses a non-boolean value.
+The read-only and write-only policies follow `$ref` and `allOf` on the object and its properties.
+Branches of `anyOf`, schema dependencies and selected `then` or `else` branches inherit restrictions from the same object.
+A restriction in another alternative does not apply. The `if` condition, `not` and `oneOf` branches still test property presence without inheriting outer exemptions.
+For example, if `oneOf` requires either a read-only `id` or a `name`, sending just `name` matches exactly one branch.
+A branch that requires `id` still needs it even if it is the only viable branch.
+
+For compatibility, `required` also honors direct property flags in Draft 4 and 6 and beside `$ref` in Draft 7 and OpenAPI 3.0.
+With `preloadSchema(false)`, checking a missing property can load a referenced schema. If resolution fails, that reference grants no exemption.
+When the property is supplied, normal reference errors still apply.
 
 ### Schema Registry Configuration
 
@@ -667,7 +680,7 @@ An instance consisting of `"x"` wrapped in eight nested arrays is only 19 bytes,
 
 `failFast` is suspended while alternatives are evaluated: a failing alternative does not by itself mean that `anyOf` or `oneOf` fails. `OutputFormat.BOOLEAN` and `OutputFormat.FLAG` still accumulate errors internally before formatting the result, so these options do not prevent this growth. `cacheRefs` caches referenced schemas, not validation results, and does not address it either.
 
-For applications processing untrusted instances, configure `maxEvaluationSteps` and `maxEvaluationDepth` using the registry's `executionContextCustomizer` or a per-call customizer. Both default to unlimited. Exhaustion throws `ValidationLimitExceededException` in every output format and when walking, including without validation; it does not mean the instance is invalid. Retry requires a fresh execution context. See [Validation execution limits](doc/validation-execution-limits.md) for configuration and handling.
+For applications processing untrusted instances, configure `maxEvaluationSteps`, `maxEvaluationDepth`, and `maxErrors` using the registry's `executionContextCustomizer` or a per-call customizer. All default to unlimited. Exhaustion throws `ValidationLimitExceededException` in every output format and when walking, including without validation; it does not mean the instance is invalid. Retry requires a fresh execution context. See [Validation execution limits](doc/validation-execution-limits.md) for configuration and handling.
 
 These limits contain repeated expansion but do not eliminate exponential evaluation or interrupt work inside a keyword, such as a large collection scan, regular expression, remote retrieval, or application callback. Review recursive schemas for overlapping alternatives and simplify shared constraints where semantics permit. Apply input nesting limits before validation and use isolated workers where hard resource guarantees are required. Input byte limits alone may still admit costly instances; increasing the heap does not resolve the exponential growth.
 

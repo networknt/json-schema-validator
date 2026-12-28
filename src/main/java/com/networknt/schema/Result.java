@@ -22,13 +22,20 @@ import java.util.List;
  */
 public class Result {
     private final ExecutionContext executionContext;
+    private final List<Error> nestedErrors;
 
     public Result(ExecutionContext executionContext) {
         super();
         this.executionContext = executionContext;
+        // A nested formatted call restores the caller's list after formatting.
+        this.nestedErrors = executionContext.evaluationSchema.isEmpty() ? null : executionContext.getErrors();
     }
 
     public List<Error> getErrors() {
+        if (nestedErrors != null) {
+            executionContext.checkEvaluationAborted();
+            return nestedErrors;
+        }
         return getExecutionContext().getErrors();
     }
 
