@@ -23,6 +23,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.StringNode;
 import com.networknt.schema.Error;
 import com.networknt.schema.ExecutionContext;
+import com.networknt.schema.ExecutionConfig;
 import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaLocation;
 import com.networknt.schema.path.NodePath;
@@ -40,8 +41,19 @@ public class PropertyNamesValidator extends BaseKeywordValidator implements Keyw
         for (Iterator<String> it = node.propertyNames().iterator(); it.hasNext(); ) {
             String pname = it.next();
             schemaErrors.clear();
+            ExecutionConfig config = executionContext.getExecutionConfig();
+            boolean collecting = config.isAnnotationCollectionEnabled();
             try (FailFastScope ignored = new FailFastScope(executionContext, schemaErrors)) {
+                // A property name is a synthetic string, not the value at this location.
+                if (collecting) {
+                    executionContext.setExecutionConfig(ExecutionConfig.builder(config)
+                            .annotationCollectionEnabled(false).build());
+                }
                 innerSchema.validate(executionContext, StringNode.valueOf(pname), node, instanceLocation.append(pname));
+            } finally {
+                if (collecting) {
+                    executionContext.setExecutionConfig(config);
+                }
             }
             // Report each name immediately, with the enclosing list and fail-fast policy restored.
             for (Error schemaError : schemaErrors) {
