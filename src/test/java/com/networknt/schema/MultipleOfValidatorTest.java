@@ -16,6 +16,7 @@
 package com.networknt.schema;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -53,6 +54,7 @@ import com.fasterxml.jackson.databind.node.IntNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.LongNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.TextNode;
 
 /**
  * Test MultipleOfValidator validator.
@@ -728,6 +730,24 @@ class MultipleOfValidatorTest {
                 builder -> builder.schemaRegistryConfig(SchemaRegistryConfig.builder().typeLoose(true).build()))
                 .getSchema("{\"multipleOf\":" + divisor + "}");
         assertEquals(expectedErrors, schema.validate("\"" + dividend + "\"", InputFormat.JSON).size());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "1e99999999999", "1e-99999999999" })
+    void overflowDoesNotBypassCustomDividendConversion(String text) {
+        Schema parent = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
+                builder -> builder.schemaRegistryConfig(SchemaRegistryConfig.builder().typeLoose(true).build()))
+                .getSchema("{\"multipleOf\":2}");
+        MultipleOfValidator validator = new MultipleOfValidator(SchemaLocation.of("#/multipleOf"),
+                IntNode.valueOf(2), parent, parent.getSchemaContext()) {
+            @Override
+            protected BigDecimal getDividend(JsonNode node) {
+                return super.getDividend(node).add(BigDecimal.ONE);
+            }
+        };
+        JsonNode input = TextNode.valueOf(text);
+        assertThrows(NumberFormatException.class, () -> validator.validate(parent.createExecutionContext(),
+                input, input, new NodePath(PathType.JSON_POINTER)));
     }
 
     @Test
