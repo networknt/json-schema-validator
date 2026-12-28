@@ -54,6 +54,7 @@ import com.fasterxml.jackson.databind.node.IntNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.LongNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.TextNode;
 
 /**
  * Test MultipleOfValidator validator.
@@ -711,13 +712,42 @@ class MultipleOfValidatorTest {
         assertEquals(expectedErrors, schema.validate(dividend, InputFormat.JSON).size());
     }
 
-    @Test
-    void preservesLooseExponentOverflow() {
+    @ParameterizedTest
+    @CsvSource({
+            "2, 1e99999999999, 0",
+            "2, 1e-99999999999, 1",
+            "3, -1E+99999999999, 1",
+            "3, +3e99999999999, 0",
+            "0.03, 1e99999999999, 1",
+            "0.03, -0.30e99999999999, 0",
+            "7, -0.0e-99999999999, 0",
+            "7, 1e999999999999999999999999, 1",
+            "5, 1e999999999999999999999999, 0",
+            "2, -1e-999999999999999999999999, 1"
+    })
+    void checksLooseExponentsBeyondBigDecimalRange(String divisor, String dividend, int expectedErrors) {
         Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
                 builder -> builder.schemaRegistryConfig(SchemaRegistryConfig.builder().typeLoose(true).build()))
+                .getSchema("{\"multipleOf\":" + divisor + "}");
+        assertEquals(expectedErrors, schema.validate("\"" + dividend + "\"", InputFormat.JSON).size());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "1e99999999999", "1e-99999999999" })
+    void overflowDoesNotBypassCustomDividendConversion(String text) {
+        Schema parent = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
+                builder -> builder.schemaRegistryConfig(SchemaRegistryConfig.builder().typeLoose(true).build()))
                 .getSchema("{\"multipleOf\":2}");
-        assertThrows(NumberFormatException.class,
-                () -> schema.validate("\"1e99999999999\"", InputFormat.JSON));
+        MultipleOfValidator validator = new MultipleOfValidator(SchemaLocation.of("#/multipleOf"),
+                IntNode.valueOf(2), parent, parent.getSchemaContext()) {
+            @Override
+            protected BigDecimal getDividend(JsonNode node) {
+                return super.getDividend(node).add(BigDecimal.ONE);
+            }
+        };
+        JsonNode input = TextNode.valueOf(text);
+        assertThrows(NumberFormatException.class, () -> validator.validate(parent.createExecutionContext(),
+                input, input, new NodePath(PathType.JSON_POINTER)));
     }
 
     @Test
