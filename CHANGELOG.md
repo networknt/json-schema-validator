@@ -12,6 +12,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- Apply `propertyDependencies` only to string-valued properties, avoiding coercion and exceptions for other JSON types.
 - Do not collect property-name annotations at the corresponding property value location.
 
 ## 3.1.0- 2026-12-28
