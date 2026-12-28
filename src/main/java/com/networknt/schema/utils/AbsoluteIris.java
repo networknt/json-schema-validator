@@ -107,6 +107,14 @@ public class AbsoluteIris {
             // Some JDKs throw a plain RuntimeException for overlong labels.
             return input;
         }
+        // IDN mapping can introduce URI delimiters. A converted host must
+        // remain a single host when the URI is parsed again.
+        for (int i = 0; i < ascii.length(); i++) {
+            char ch = ascii.charAt(i);
+            if (ch <= ' ' || ch == 0x7f || "/?#@:[]\\%".indexOf(ch) >= 0) {
+                throw new IllegalArgumentException("Invalid character in converted IRI host");
+            }
+        }
         if (IDNBUGHOLDER.IDN_TOASCII_PRESERVES_TRAILING_DOTS) {
             return ascii;
         }
