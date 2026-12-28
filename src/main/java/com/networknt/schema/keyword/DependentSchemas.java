@@ -77,7 +77,7 @@ public class DependentSchemas extends BaseKeywordValidator {
 
     @Override
     public void walk(ExecutionContext executionContext, JsonNode node, JsonNode rootNode, NodePath instanceLocation, boolean shouldValidateSchema) {
-        if (shouldValidateSchema) {
+        if (shouldValidateSchema && node != null) {
             validate(executionContext, node, rootNode, instanceLocation, true);
             return;
         }

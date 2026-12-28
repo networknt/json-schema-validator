@@ -1,6 +1,7 @@
 package com.networknt.schema.keyword;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 
@@ -53,6 +54,32 @@ public class PropertyDependenciesValidatorTest {
         assertEquals("/propertyDependencies/foo/aaa/$ref/properties/bar/type", errors.get(0).getEvaluationPath().toString());
         assertEquals("#/$defs/foo-aaa/properties/bar/type", errors.get(0).getSchemaLocation().toString());
         assertEquals("type", errors.get(0).getKeyword());
+    }
+
+    @Test
+    void walkWithMissingOptionalProperty() {
+        Dialect dialect = Dialect.builder(Dialects.getDraft202012()).keyword(KeywordType.PROPERTY_DEPENDENCIES).build();
+        SchemaRegistry schemaRegistry = SchemaRegistry.withDialect(dialect);
+        String schemaData = "{\r\n"
+                + "  \"type\": \"object\",\r\n"
+                + "  \"properties\": {\r\n"
+                + "    \"payment\": {\r\n"
+                + "      \"type\": \"object\",\r\n"
+                + "      \"propertyDependencies\": {\r\n"
+                + "        \"method\": {\r\n"
+                + "          \"card\": { \"required\": [\"number\"] }\r\n"
+                + "        }\r\n"
+                + "      }\r\n"
+                + "    }\r\n"
+                + "  }\r\n"
+                + "}";
+        Schema schema = schemaRegistry.getSchema(schemaData, InputFormat.JSON);
+        assertTrue(schema.validate("{}", InputFormat.JSON).isEmpty());
+        assertTrue(schema.walk("{}", InputFormat.JSON, true).getErrors().isEmpty());
+        List<Error> errors = schema.walk("{ \"payment\": { \"method\": \"card\" } }", InputFormat.JSON, true)
+                .getErrors();
+        assertEquals(1, errors.size());
+        assertEquals("required", errors.get(0).getKeyword());
     }
 
 }
