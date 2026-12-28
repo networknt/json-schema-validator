@@ -45,6 +45,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- Relative schema references now preserve parent directories when the base starts with `./../` or climbs above its starting directory. For example, `../../child.json` resolves to `file:../../child.json` against both `file:./../schemas/main.json` and `file:a/../../schemas/main.json`. [#1506](https://github.com/networknt/json-schema-validator/pull/1506) [#1513](https://github.com/networknt/json-schema-validator/pull/1513)
 - `propertyDependencies` now matches only JSON strings. Numbers, booleans, nulls, arrays and objects no longer trigger dependencies through string coercion. [#1505](https://github.com/networknt/json-schema-validator/pull/1505)
 - `propertyNames` no longer reports annotations from a property name at the corresponding property value location. [#1504](https://github.com/networknt/json-schema-validator/pull/1504)
 - When several errors share a keyword, the `LIST` and `HIERARCHICAL` output formats now keep each custom error mapper result as a separate value in error order. The first result is no longer converted to a string. Lists stay intact, and `null` values keep their positions, even when the first result is `null`.
