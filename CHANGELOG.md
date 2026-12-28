@@ -45,6 +45,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- `SchemaRegistry.builder(registry)` now preserves the original registry's schema cache setting. When caching is disabled, the copy reloads the schema on each lookup. [#1475](https://github.com/networknt/json-schema-validator/issues/1475)
 - In Draft 2019-09 and earlier, `walk` now collects `items` annotations only for arrays. This also fixes a `NullPointerException` when walking tuple schemas for missing optional properties with annotation collection enabled, including through `unevaluatedItems`. [#1437](https://github.com/networknt/json-schema-validator/pull/1437)
 
 - `dependentSchemas` and `propertyDependencies` no longer throw a `NullPointerException` in `walk` with validation on when the instance has no value at their location, such as an optional property that is missing. `validate` already accepted these instances. [#1435](https://github.com/networknt/json-schema-validator/issues/1435)
