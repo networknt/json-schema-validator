@@ -9,7 +9,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 ### Breaking changes
 
 - `email` and `idn-email` reject ASCII controls in quoted local parts and allow only printable ASCII after a backslash. The 64-octet local-part limit now counts UTF-8 bytes, including quotes and escapes. [#1472](https://github.com/networknt/json-schema-validator/issues/1472)
-- The default `idn-email` validator checks internationalized domains with the same IDNA rules as `idn-hostname` after lowercasing and NFC normalization. It rejects invalid `xn--` labels, trailing label separators and dot look-alikes such as U+FE52. Custom email validators retain their domain policy. [#1472](https://github.com/networknt/json-schema-validator/issues/1472)
+- The default `idn-email` validator checks internationalized domains with the same IDNA rules as `idn-hostname` after NFC normalization and case handling that preserves Cherokee capitals. It now rejects fullwidth letters (ｅxample.com) and symbols (☃.com) previously accepted through IDNA2003 mapping. It also rejects invalid `xn--` labels, trailing label separators and dot look-alikes such as U+FE52. Custom email validators retain their domain policy. [#1472](https://github.com/networknt/json-schema-validator/issues/1472)
 
 - `email` and `idn-email` reject backslash escapes in unquoted local parts and require an unescaped closing quote in quoted local parts. `idn-email` also rejects Unicode domain labels that start with a combining mark, including after IDN conversion. [#1431](https://github.com/networknt/json-schema-validator/issues/1431)
 

@@ -19,6 +19,7 @@ package com.networknt.schema.format;
 import java.net.IDN;
 import java.text.Normalizer;
 import java.util.Locale;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.networknt.org.apache.commons.validator.routines.EmailValidator;
@@ -37,6 +38,7 @@ public class IdnEmailFormat implements Format {
 
     private static final class IdnEmailValidator extends IPv6AwareEmailValidator {
         private static final long serialVersionUID = 1L;
+        private static final Pattern CHEROKEE = Pattern.compile("\\p{IsCherokee}+");
 
         private IdnEmailValidator() {
             super(true, true);
@@ -48,10 +50,27 @@ public class IdnEmailFormat implements Format {
                 return super.isValidDomain(domain);
             }
             // Accept decomposed input without compatibility-mapping look-alikes into dots.
-            String normalized = Normalizer.normalize(domain.toLowerCase(Locale.ROOT), Normalizer.Form.NFC);
+            String normalized = Normalizer.normalize(mapCase(domain), Normalizer.Form.NFC);
             String ascii = RFC5892.toAscii(normalized);
             // Preserve the existing TLD, local domain and IPv4 policy.
             return ascii != null && super.isValidDomain(ascii);
+        }
+
+        // Cherokee case folding favors capitals. Preserve the original Cherokee code
+        // points so RFC5892 applies the same rules to Unicode and Punycode labels.
+        private static String mapCase(String domain) {
+            Matcher cherokee = CHEROKEE.matcher(domain);
+            if (!cherokee.find()) {
+                return domain.toLowerCase(Locale.ROOT);
+            }
+            StringBuilder mapped = new StringBuilder(domain.length());
+            int start = 0;
+            do {
+                mapped.append(domain.substring(start, cherokee.start()).toLowerCase(Locale.ROOT));
+                mapped.append(domain, cherokee.start(), cherokee.end());
+                start = cherokee.end();
+            } while (cherokee.find());
+            return mapped.append(domain.substring(start).toLowerCase(Locale.ROOT)).toString();
         }
     }
 
