@@ -53,26 +53,42 @@ public class MultipleOfValidator extends BaseKeywordValidator implements Keyword
         if (this.divisor == null) {
             return;
         }
-        BigDecimal dividend = getDividend(node);
-        if (dividend == null) {
-            return;
-        }
-        boolean invalid;
-        if (this.longDivisor != 0 && dividend.scale() >= 0 && dividend.precision() <= 19) {
-            // Check the hook result itself, including scaled integers, before using long arithmetic.
-            long value = dividend.longValue();
-            invalid = dividend.compareTo(BigDecimal.valueOf(value)) == 0
-                    ? value % this.longDivisor != 0
-                    : !isMultipleOf(dividend, this.divisor, this.denominator);
-        } else {
-            invalid = !isMultipleOf(dividend, this.divisor, this.denominator);
-        }
-        if (invalid) {
+        if (!isMultipleOf(node)) {
             executionContext.addError(error().instanceNode(node).instanceLocation(instanceLocation)
                     .evaluationPath(executionContext.getEvaluationPath()).locale(executionContext.getExecutionConfig().getLocale())
                     .arguments(this.divisorMessage) // Avoid MessageFormat NumberFormat rounding
                     .build());
         }
+    }
+
+    private boolean isMultipleOf(JsonNode node) {
+        BigDecimal dividend;
+        try {
+            dividend = getDividend(node);
+        } catch (NumberFormatException e) {
+            // A subclass may transform the result of super.getDividend(). Checking
+            // the original text here would silently bypass that transformation.
+            if (getClass() != MultipleOfValidator.class || !node.isString()) {
+                throw e;
+            }
+            String text = node.asString();
+            NumericStringValue value = NumericStringValue.parse(text.startsWith("+") ? text.substring(1) : text);
+            if (value == null) {
+                throw e;
+            }
+            return isMultipleOf(value.absoluteCoefficient(), this.divisor.scale() + value.power(), this.denominator);
+        }
+        if (dividend == null) {
+            return true;
+        }
+        if (this.longDivisor != 0 && dividend.scale() >= 0 && dividend.precision() <= 19) {
+            // Check the hook result itself, including scaled integers, before using long arithmetic.
+            long value = dividend.longValue();
+            if (dividend.compareTo(BigDecimal.valueOf(value)) == 0) {
+                return value % this.longDivisor == 0;
+            }
+        }
+        return isMultipleOf(dividend.unscaledValue(), (long) this.divisor.scale() - dividend.scale(), this.denominator);
     }
 
     private static String formatDivisorMessage(BigDecimal value) {
@@ -118,12 +134,10 @@ public class MultipleOfValidator extends BaseKeywordValidator implements Keyword
     /**
      * Checks divisibility without constructing exponent-sized powers or quotients.
      */
-    private static boolean isMultipleOf(BigDecimal dividend, BigDecimal divisor, BigInteger denominator) {
-        BigInteger numerator = dividend.unscaledValue();
+    private static boolean isMultipleOf(BigInteger numerator, long scaleDifference, BigInteger denominator) {
         if (numerator.signum() == 0) {
             return true;
         }
-        long scaleDifference = (long) divisor.scale() - dividend.scale();
         if (scaleDifference < 0) {
             long zeros = -scaleDifference;
             // Bound constructed powers by the input coefficient size.
@@ -197,6 +211,9 @@ public class MultipleOfValidator extends BaseKeywordValidator implements Keyword
      * 
      * @param node the node
      * @return the dividend or null if the type is incorrect or the floating-point value is non-finite
+     * @throws NumberFormatException if a loose numeric string exceeds the BigDecimal range.
+     *         Only the built-in validator handles this during validation. Subclasses retain
+     *         the exception so their conversion logic is never bypassed.
      */
     protected BigDecimal getDividend(JsonNode node) {
         if (node.isNumber()) {
@@ -213,10 +230,8 @@ public class MultipleOfValidator extends BaseKeywordValidator implements Keyword
             return BigDecimal.valueOf(node.doubleValue());
         } else if (this.schemaContext.getSchemaRegistryConfig().isTypeLoose()
                 && JsonNodeTypes.isNumber(node, this.schemaContext.getSchemaRegistryConfig())) {
-            // handling for type loose
             return new BigDecimal(node.asString());
         }
         return null;
     }
-
 }
