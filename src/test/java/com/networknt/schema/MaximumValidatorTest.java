@@ -290,6 +290,34 @@ class MaximumValidatorTest extends BaseJsonSchemaValidatorTest {
     private static final String POSITIVE_TEST_CASE_TEMPLATE = "Expecting no validation errors, maximum %s is greater than value %s";
 
     @Test
+    void comparesLooseStringsWithHugeExponents() {
+        SchemaRegistryConfig config = SchemaRegistryConfig.builder().typeLoose(true).build();
+        SchemaRegistry registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7,
+                builder -> builder.schemaRegistryConfig(config));
+        for (String type : new String[] { "", "\"type\":\"integer\"," }) {
+            for (String keyword : new String[] { "maximum", "minimum", "exclusiveMaximum", "exclusiveMinimum" }) {
+                boolean upper = keyword.endsWith("aximum");
+                boolean exclusive = keyword.startsWith("exclusive");
+                Schema schema = registry.getSchema("{" + type + "\"" + keyword + "\":0}");
+                assertBoundError(schema, keyword, "1e99999999999", upper);
+                assertBoundError(schema, keyword, "-1E+99999999999", !upper);
+                assertBoundError(schema, keyword, "+1e-99999999999", upper);
+                assertBoundError(schema, keyword, "-1e-99999999999", !upper);
+                assertBoundError(schema, keyword, "-0.0e99999999999", exclusive);
+                Schema positive = registry.getSchema("{" + type + "\"" + keyword + "\":5}");
+                assertBoundError(positive, keyword, "1e9999999999999999999999999", upper);
+                assertBoundError(positive, keyword, "1e-99999999999", !upper);
+            }
+        }
+    }
+
+    private static void assertBoundError(Schema schema, String keyword, String value, boolean expected) {
+        List<Error> errors = schema.validate("\"" + value + "\"", InputFormat.JSON);
+        assertEquals(expected, errors.stream().anyMatch(error -> keyword.equals(error.getKeyword())),
+                keyword + " for " + value);
+    }
+
+    @Test
     void fractionWithIntegerAndNumberTypes() {
         final SchemaRegistry schemaRegistry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7);
         final String types = "\"type\": [\"integer\", \"number\"], ";

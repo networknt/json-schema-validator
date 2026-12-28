@@ -18,7 +18,7 @@ package com.networknt.schema.keyword;
 
 import java.math.BigDecimal;
 
-/** Exact finite decimal key for loose enum strings, without exponent expansion. */
+/** Exact finite decimal key for loose numeric strings, without exponent expansion. */
 final class NumericStringValue {
     private static final NumericStringValue ZERO = new NumericStringValue(0, "0", 0);
     // Saturation is far beyond any BigDecimal coefficient length/scale combination.
@@ -31,6 +31,33 @@ final class NumericStringValue {
         this.sign = sign;
         this.digits = digits;
         this.power = power;
+    }
+
+    /**
+     * Compare a numeric instance to a finite bound. Loose numeric strings can
+     * have an exponent or scale outside BigDecimal's integer range.
+     */
+    static int compareToBound(String text, BigDecimal bound) {
+        try {
+            return new BigDecimal(text).compareTo(bound);
+        } catch (NumberFormatException e) {
+            // Loose numbers also allow a leading plus, unlike JSON numbers.
+            NumericStringValue value = parse(text.startsWith("+") ? text.substring(1) : text);
+            if (value == null) {
+                throw e;
+            }
+            return value.compareTo(of(bound));
+        }
+    }
+
+    private int compareTo(NumericStringValue other) {
+        if (sign != other.sign) {
+            return Integer.compare(sign, other.sign);
+        }
+        // Compare decimal point positions first. At equal positions the
+        // normalized digits have no trailing zeros, so lexical order is exact.
+        int order = Long.compare(power + digits.length(), other.power + other.digits.length());
+        return sign * (order != 0 ? order : digits.compareTo(other.digits));
     }
 
     static NumericStringValue of(BigDecimal value) {

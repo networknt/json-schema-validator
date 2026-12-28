@@ -45,6 +45,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- With `typeLoose` enabled, `maximum`, `minimum`, `exclusiveMaximum` and `exclusiveMinimum` now compare numeric strings such as `"1e99999999999"` without throwing `NumberFormatException` or rounding tiny values to zero.
 - Walk each matching `patternProperties` schema so child keyword listeners run and configured defaults apply to matching values, with or without validation. Evaluation paths retain the pattern even when a child schema declares its own `$id`. [#1518](https://github.com/networknt/json-schema-validator/pull/1518)
 - Allow child listeners to add properties during `additionalProperties` walks without interrupting traversal of the original properties. [#1518](https://github.com/networknt/json-schema-validator/pull/1518)
 - Walk schema-valued legacy `dependencies` with the dependency name in listener evaluation paths, including when validation is disabled or an optional property is missing. With property defaults enabled, these walks now apply defaults to the input object. A non-validating walk applies them even when the triggering property is absent.
