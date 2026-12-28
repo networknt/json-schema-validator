@@ -202,6 +202,18 @@ class IdnEmailFormatTest {
         assertEquals(supported, validateIdnEmail("user@xn--9d6hc.com").isEmpty());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "\u13e3\u13b3\u13a9.com", "xn--f9dt7l.com", "A\u13e3\u13b3\u13a9B.COM" })
+    void acceptsCherokeeCapitalsAndTheirALabel(String domain) {
+        assertTrue(validateIdnEmail("user@" + domain).isEmpty(), domain);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\uff45xample.com", "\u2603.com", "\uabb3\uab83\uab79.com", "xn--tz9ata7l.com" })
+    void rejectsDisallowedInternationalizedLabels(String domain) {
+        assertFalse(validateIdnEmail("user@" + domain).isEmpty(), domain);
+    }
+
     @Test
     void internationalizedDomainsRetainTheEmailDomainPolicy() {
         assertTrue(validateIdnEmail("user@CAFE\u0301.COM").isEmpty());
