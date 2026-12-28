@@ -526,6 +526,7 @@ public class SchemaRegistryConfig {
          *
          * @param strict the strictness settings by keyword
          * @return the builder
+         * @throws NullPointerException if the supplied map is null
          */
         public T strict(Map<String, Boolean> strict) {
             this.strictness = new HashMap<>(strict);
