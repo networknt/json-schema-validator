@@ -67,6 +67,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- `SchemaRegistry.builder(registry)` now preserves the original registry's schema cache setting. When caching is disabled, the copy reloads the schema on each lookup. [#1475](https://github.com/networknt/json-schema-validator/issues/1475)
 - Nested `validate` and `walk` calls using the same execution context now preserve the caller's evaluation path even when execution limits and fail-fast are disabled. [#1388](https://github.com/networknt/json-schema-validator/pull/1388)
 - Validation and validating walks now mark annotations from failed schemas as dropped at descendant properties and array items. For example, only matching `oneOf` and `anyOf` branches contribute valid child annotations. [#1438](https://github.com/networknt/json-schema-validator/issues/1438)
 - With the read-only or write-only policy enabled, `required`, `dependentRequired` and array-valued `dependencies` now allow omission of forbidden properties across `$ref` and `allOf` and in `anyOf`, selected `then` or `else` branches and schema dependencies. `oneOf` branches still test presence without inheriting outer exemptions. Direct `required` exemptions in older dialects are preserved. [#1439](https://github.com/networknt/json-schema-validator/issues/1439)
