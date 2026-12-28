@@ -172,7 +172,7 @@ public class JsonNodeTypes {
      */
     public static boolean isNumber(JsonNode node, SchemaRegistryConfig config) {
         if (node.isNumber()) {
-            return true;
+            return !node.isFloatingPointNumber() || !Double.isNaN(node.doubleValue());
         } else if (config.isTypeLoose()) {
             if (TypeFactory.getValueNodeType(node, config) == JsonType.STRING) {
                 return Strings.isNumeric(node.textValue());

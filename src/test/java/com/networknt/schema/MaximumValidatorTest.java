@@ -19,6 +19,9 @@ package com.networknt.schema;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.DecimalNode;
+import com.fasterxml.jackson.databind.node.DoubleNode;
+import com.fasterxml.jackson.databind.node.FloatNode;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -305,6 +308,33 @@ class MaximumValidatorTest extends BaseJsonSchemaValidatorTest {
                 .validate("5.5", InputFormat.JSON).size());
         assertEquals(0, schemaRegistry.getSchema("{" + types + "\"exclusiveMinimum\": 5}")
                 .validate("5.5", InputFormat.JSON).size());
+    }
+
+    @Test
+    void overflowInJsonStillViolatesFiniteBounds() {
+        SchemaRegistry registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7);
+        Schema schema = registry.getSchema("{\"type\":\"number\",\"maximum\":5,\"minimum\":-5}");
+        assertEquals("maximum", schema.validate("1e400", InputFormat.JSON).get(0).getKeyword());
+        assertEquals("minimum", schema.validate("-1e400", InputFormat.JSON).get(0).getKeyword());
+        assertEquals("maximum", schema.validate(DecimalNode.valueOf(new BigDecimal("1e400"))).get(0).getKeyword());
+    }
+
+    @Test
+    void boundsSkipNaNAndCompareInfinityBySign() {
+        SchemaRegistry registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7);
+        for (String type : new String[] { "", "\"type\":\"integer\"," }) {
+            Schema schema = registry.getSchema("{" + type + "\"maximum\":9223372036854775807,"
+                    + "\"minimum\":-9223372036854775808,\"exclusiveMaximum\":5,\"exclusiveMinimum\":-5}");
+            for (double value : new double[] { Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY }) {
+                for (JsonNode node : new JsonNode[] { DoubleNode.valueOf(value), FloatNode.valueOf((float) value) }) {
+                    List<Error> errors = schema.validate(node);
+                    assertEquals(value > 0, errors.stream().anyMatch(e -> "maximum".equals(e.getKeyword())));
+                    assertEquals(value > 0, errors.stream().anyMatch(e -> "exclusiveMaximum".equals(e.getKeyword())));
+                    assertEquals(value < 0, errors.stream().anyMatch(e -> "minimum".equals(e.getKeyword())));
+                    assertEquals(value < 0, errors.stream().anyMatch(e -> "exclusiveMinimum".equals(e.getKeyword())));
+                }
+            }
+        }
     }
 
     @Test
