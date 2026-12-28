@@ -349,6 +349,24 @@ class MaximumValidatorTest extends BaseJsonSchemaValidatorTest {
     }
 
     @Test
+    void fractionWithIntegerAndNumberTypes() {
+        final SchemaRegistry schemaRegistry = SchemaRegistry.withDialect(Dialects.getDraft7());
+        final String types = "\"type\": [\"integer\", \"number\"], ";
+        assertEquals(1, schemaRegistry.getSchema("{" + types + "\"maximum\": 5}")
+                .validate("5.5", InputFormat.JSON).size());
+        assertEquals(1, schemaRegistry.getSchema("{" + types + "\"minimum\": -5}")
+                .validate("-5.5", InputFormat.JSON).size());
+        assertEquals(0, schemaRegistry.getSchema("{" + types + "\"exclusiveMaximum\": 6}")
+                .validate("5.5", InputFormat.JSON).size());
+        assertEquals(1, schemaRegistry.getSchema("{" + types + "\"exclusiveMaximum\": 5}")
+                .validate("5.5", InputFormat.JSON).size());
+        assertEquals(0, schemaRegistry.getSchema("{" + types + "\"exclusiveMinimum\": 5}")
+                .validate("5.5", InputFormat.JSON).size());
+        assertEquals(1, schemaRegistry.getSchema("{\"type\": \"integer\", \"maximum\": 5}")
+                .validate("1e20", InputFormat.JSON).size());
+    }
+
+    @Test
     void nonFinite() {
         String schemaData = "{\r\n"
                 + "  \"maximum\": 10\r\n"
