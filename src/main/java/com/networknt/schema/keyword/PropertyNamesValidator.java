@@ -41,7 +41,8 @@ public class PropertyNamesValidator extends BaseKeywordValidator implements Keyw
             String pname = it.next();
             schemaErrors.clear();
             try (FailFastScope ignored = new FailFastScope(executionContext, schemaErrors)) {
-                innerSchema.validate(executionContext, StringNode.valueOf(pname), node, instanceLocation.append(pname));
+                executionContext.withIsolatedAnnotations(() -> innerSchema.validate(executionContext,
+                        StringNode.valueOf(pname), node, instanceLocation.append(pname)));
             }
             // Report each name immediately, with the enclosing list and fail-fast policy restored.
             for (Error schemaError : schemaErrors) {
