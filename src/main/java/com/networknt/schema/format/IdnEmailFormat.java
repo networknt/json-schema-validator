@@ -31,6 +31,10 @@ import com.networknt.schema.utils.Strings;
  * Format for idn-email.
  */
 public class IdnEmailFormat implements Format {
+    // Bound Unicode processing while allowing decomposed input to shrink before
+    // the DNS length checks on the encoded domain and labels.
+    private static final int MAX_RAW_DOMAIN_LENGTH = 4096;
+    private static final int MAX_RAW_LABEL_LENGTH = 512;
     private static final Pattern LABEL_SEPARATOR = Pattern.compile("[.\u3002\uff0e\uff61]");
 
     // A plain ASCII label may contain "--" without having the ACE prefix.
@@ -78,6 +82,24 @@ public class IdnEmailFormat implements Format {
         return !INTERNATIONAL_DOMAIN.matcher(domain).find();
     }
 
+    private static boolean exceedsRawDomainLimits(String value, int start) {
+        int length = value.length() - start;
+        if (length > MAX_RAW_DOMAIN_LENGTH) {
+            return true;
+        }
+        if (length <= MAX_RAW_LABEL_LENGTH) {
+            return false;
+        }
+        Matcher separators = LABEL_SEPARATOR.matcher(value).region(start, value.length());
+        while (separators.find()) {
+            if (separators.start() - start > MAX_RAW_LABEL_LENGTH) {
+                return true;
+            }
+            start = separators.end();
+        }
+        return value.length() - start > MAX_RAW_LABEL_LENGTH;
+    }
+
     private final EmailValidator emailValidator;
 
     public IdnEmailFormat() {
@@ -90,14 +112,19 @@ public class IdnEmailFormat implements Format {
 
     @Override
     public boolean matches(ExecutionContext executionContext, String value) {
-        if (Strings.containsNonAsciiWhitespace(value) || !this.emailValidator.isValid(value)) {
+        if (value == null) {
+            return false;
+        }
+        int domainStart = value.lastIndexOf('@') + 1;
+        if (exceedsRawDomainLimits(value, domainStart) || Strings.containsNonAsciiWhitespace(value)
+                || !this.emailValidator.isValid(value)) {
             return false;
         }
         if (emailValidator instanceof IdnEmailValidator) {
             return true;
         }
         // Custom validators retain their own domain policy and the existing leading-mark check.
-        String domain = value.substring(value.lastIndexOf('@') + 1);
+        String domain = value.substring(domainStart);
         if (isPlainAscii(domain)) {
             return true;
         }
@@ -108,12 +135,18 @@ public class IdnEmailFormat implements Format {
             if (label.chars().anyMatch(ch -> ch > 0x7f)) {
                 // Name preparation can remove a leading soft hyphen and expose a mark.
                 // Decode the resulting A-label independently of the JDK's IDNA version.
+                String ascii;
                 try {
-                    if (RFC5892.startsWithCombiningMark(IDN.toASCII(label))) {
-                        return false;
-                    }
+                    ascii = IDN.toASCII(label);
                 } catch (IllegalArgumentException unsupportedLabel) {
                     // The configured validator may support labels outside the JDK's repertoire.
+                    continue;
+                } catch (RuntimeException conversionFailure) {
+                    // Name preparation can expand even a short label beyond the JDK's input limit.
+                    return false;
+                }
+                if (RFC5892.startsWithCombiningMark(ascii)) {
+                    return false;
                 }
             }
         }
