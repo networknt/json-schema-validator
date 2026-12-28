@@ -113,13 +113,14 @@ public class AnyOfValidator extends BaseKeywordValidator {
                         firstError = subSchemaErrors.get(0);
                     }
                 } else if (selected) {
-                    discriminatorErrors = new ArrayList<>(subSchemaErrors);
+                    discriminatorErrors = new ArrayList<>();
+                    executionContext.mergeErrors(discriminatorErrors, subSchemaErrors);
                     allErrors = null;
                 } else if (discriminatorErrors == null) {
                     if (allErrors == null) {
                         allErrors = new ArrayList<>();
                     }
-                    allErrors.addAll(subSchemaErrors);
+                    executionContext.mergeErrors(allErrors, subSchemaErrors);
                 }
             }
         }
@@ -155,14 +156,14 @@ public class AnyOfValidator extends BaseKeywordValidator {
         if (numberOfValidSubSchemas == 0) {
             if (firstError != null) {
                 // The child already called addError while fail-fast was suspended.
-                existingErrors.add(firstError);
+                executionContext.mergeErrors(existingErrors, List.of(firstError));
                 if (executionContext.isFailFast()) {
                     throw new FailFastAssertionException(firstError);
                 }
             }
             List<Error> branchErrors = discriminatorErrors != null ? discriminatorErrors : allErrors;
             if (branchErrors != null) {
-                existingErrors.addAll(branchErrors);
+                executionContext.mergeErrors(existingErrors, branchErrors);
             }
         }
     }

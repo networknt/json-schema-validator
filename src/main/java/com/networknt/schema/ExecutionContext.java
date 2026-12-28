@@ -44,14 +44,18 @@ public class ExecutionContext {
         private final long maxSteps;
         private final int maxDepth;
         private final long maxRegexSteps;
+        private final int maxErrors;
+        private final List<Error> resultErrors;
         private long admittedSteps;
         private long activeDepth;
         private long regexSteps;
 
-        private EvaluationState(ExecutionConfig config) {
+        private EvaluationState(ExecutionConfig config, List<Error> resultErrors) {
             this.maxSteps = config.getMaxEvaluationSteps();
             this.maxDepth = config.getMaxEvaluationDepth();
             this.maxRegexSteps = config.getMaxRegexSteps();
+            this.maxErrors = config.getMaxErrors();
+            this.resultErrors = resultErrors;
         }
     }
 
@@ -65,11 +69,14 @@ public class ExecutionContext {
             }
             if (getExecutionConfig().getMaxEvaluationSteps() == 0
                     && getExecutionConfig().getMaxEvaluationDepth() == 0
-                    && getExecutionConfig().getMaxRegexSteps() == 0) {
+                    && getExecutionConfig().getMaxRegexSteps() == 0
+                    && getExecutionConfig().getMaxErrors() == 0) {
                 evaluationPath = rootPath;
                 return;
             }
-            evaluationState = new EvaluationState(getExecutionConfig());
+            evaluationState = new EvaluationState(getExecutionConfig(), errors);
+            // A reused context may already contain errors from an earlier run.
+            checkResultSize();
         }
         EvaluationState state = evaluationState;
         NodePath path = state.activeDepth == 0 || evaluationPath == null ? rootPath : evaluationPath;
@@ -118,7 +125,7 @@ public class ExecutionContext {
             // for this match only. Storing it on the context would leak the
             // spent steps and the configuration snapshot into later calls,
             // because only exitEvaluation clears the stored state.
-            state = new EvaluationState(getExecutionConfig());
+            state = new EvaluationState(getExecutionConfig(), errors);
         }
         if (state.maxRegexSteps == 0) {
             return null;
@@ -225,7 +232,14 @@ public class ExecutionContext {
             return;
         }
         if (--evaluationState.activeDepth == 0) {
-            evaluationState = null;
+            try {
+                // Also catch direct mutations of the result list or a listener's subList.
+                if (evaluationAbort == null) {
+                    checkResultSize();
+                }
+            } finally {
+                evaluationState = null;
+            }
         }
         // Also catches extensions that swallowed exhaustion on the last dispatch.
         checkEvaluationAborted();
@@ -542,11 +556,62 @@ public class ExecutionContext {
      */
     public List<Error> getErrors() {
         checkEvaluationAborted();
+        if (evaluationState != null && errors == evaluationState.resultErrors) {
+            checkResultSize();
+        }
         return this.errors;
     }
 
+    private void checkResultSize() {
+        int limit = evaluationState.maxErrors;
+        if (limit > 0 && errors.size() > limit) {
+            abortErrorLimit(errors.get(limit));
+        }
+    }
+
+    private void abortErrorLimit(Error error) {
+        abortEvaluation(ValidationLimitExceededException.LimitKind.ERRORS, evaluationState.maxErrors,
+                error.getSchemaLocation(), error.getInstanceLocation(), error.getEvaluationPath());
+    }
+
+    // Temporary lists keep at most one extra diagnostic to identify the first
+    // overflow if a branch is eventually reported. Never charge discarded errors.
+    private boolean appendError(List<Error> target, Error error) {
+        checkEvaluationAborted();
+        EvaluationState state = evaluationState;
+        if (state != null && state.maxErrors > 0 && target.size() >= state.maxErrors) {
+            if (target == state.resultErrors) {
+                abortErrorLimit(target.size() > state.maxErrors ? target.get(state.maxErrors) : error);
+            }
+            if (target.size() > state.maxErrors) {
+                return false;
+            }
+        }
+        target.add(error);
+        return true;
+    }
+
+    /**
+     * Merges diagnostics already reported by child validators without invoking
+     * {@link #addError(Error)} a second time. Checks capacity before copying.
+     *
+     * @param target the result list or a temporary branch accumulator
+     * @param source diagnostics in evaluation order
+     */
+    public void mergeErrors(List<Error> target, List<Error> source) {
+        if (evaluationState == null || evaluationState.maxErrors == 0) {
+            target.addAll(source);
+            return;
+        }
+        for (Error error : source) {
+            if (!appendError(target, error)) {
+                break;
+            }
+        }
+    }
+
     public void addError(Error error) {
-        this.errors.add(error);
+        appendError(errors, error);
         if (this.isFailFast()) {
             throw new FailFastAssertionException(error);
         }

@@ -78,12 +78,12 @@ public class ExecutionConfig {
     private final long maxEvaluationSteps;
     private final int maxEvaluationDepth;
     private final long maxRegexSteps;
+    private final int maxErrors;
 
     /**
      * Legacy constructor with unlimited evaluation. Subclass builders that support
      * limits must use the builder constructor or the overload accepting
-     * {@code maxRegexSteps}. The overload accepting only {@code maxEvaluationSteps}
-     * and {@code maxEvaluationDepth} leaves regex matching unlimited.
+     * all four limits. Older overloads leave omitted limits unlimited.
      *
      * @param locale the locale
      * @param annotationCollectionEnabled whether to report annotations
@@ -111,7 +111,7 @@ public class ExecutionConfig {
         this(builder.locale == null ? Locale.getDefault() : builder.locale, builder.annotationCollectionEnabled,
                 Objects.requireNonNull(builder.annotationCollectionFilter, "annotationCollectionFilter must not be null"),
                 builder.formatAssertionsEnabled, builder.failFast, builder.readOnly, builder.writeOnly,
-                builder.maxEvaluationSteps, builder.maxEvaluationDepth, builder.maxRegexSteps);
+                builder.maxEvaluationSteps, builder.maxEvaluationDepth, builder.maxRegexSteps, builder.maxErrors);
     }
 
     protected ExecutionConfig(Locale locale, boolean annotationCollectionEnabled,
@@ -125,8 +125,16 @@ public class ExecutionConfig {
             Predicate<String> annotationCollectionFilter, Boolean formatAssertionsEnabled, boolean failFast,
             Boolean readOnly, Boolean writeOnly, long maxEvaluationSteps, int maxEvaluationDepth,
             long maxRegexSteps) {
+        this(locale, annotationCollectionEnabled, annotationCollectionFilter, formatAssertionsEnabled, failFast,
+                readOnly, writeOnly, maxEvaluationSteps, maxEvaluationDepth, maxRegexSteps, 0);
+    }
+
+    protected ExecutionConfig(Locale locale, boolean annotationCollectionEnabled,
+            Predicate<String> annotationCollectionFilter, Boolean formatAssertionsEnabled, boolean failFast,
+            Boolean readOnly, Boolean writeOnly, long maxEvaluationSteps, int maxEvaluationDepth,
+            long maxRegexSteps, int maxErrors) {
         super();
-        if (maxEvaluationSteps < 0 || maxEvaluationDepth < 0 || maxRegexSteps < 0) {
+        if (maxEvaluationSteps < 0 || maxEvaluationDepth < 0 || maxRegexSteps < 0 || maxErrors < 0) {
             throw new IllegalArgumentException("Evaluation limits must not be negative");
         }
         this.locale = locale;
@@ -139,6 +147,12 @@ public class ExecutionConfig {
         this.maxEvaluationSteps = maxEvaluationSteps;
         this.maxEvaluationDepth = maxEvaluationDepth;
         this.maxRegexSteps = maxRegexSteps;
+        this.maxErrors = maxErrors;
+    }
+
+    /** @return maximum reported errors per execution, or zero for unlimited */
+    public int getMaxErrors() {
+        return maxErrors;
     }
 
     /** @return maximum admitted schema-entry and keyword-dispatch steps; zero means unlimited */
@@ -276,6 +290,7 @@ public class ExecutionConfig {
         copy.maxEvaluationSteps = config.maxEvaluationSteps;
         copy.maxEvaluationDepth = config.maxEvaluationDepth;
         copy.maxRegexSteps = config.maxRegexSteps;
+        copy.maxErrors = config.maxErrors;
         return copy;
     }
 
@@ -312,6 +327,7 @@ public class ExecutionConfig {
         protected long maxEvaluationSteps = 0;
         protected int maxEvaluationDepth = 0;
         protected long maxRegexSteps = 0;
+        protected int maxErrors = 0;
 
         protected abstract T self();
 
@@ -429,6 +445,19 @@ public class ExecutionConfig {
          */
         public T maxEvaluationDepth(int maxEvaluationDepth) {
             this.maxEvaluationDepth = maxEvaluationDepth;
+            return self();
+        }
+
+        /**
+         * Limits reported errors. The first error beyond the limit aborts evaluation
+         * with {@link ValidationLimitExceededException}. Discarded branch diagnostics
+         * do not count. Zero (the default) means unlimited.
+         *
+         * @param maxErrors nonnegative error capacity
+         * @return the builder
+         */
+        public T maxErrors(int maxErrors) {
+            this.maxErrors = maxErrors;
             return self();
         }
 

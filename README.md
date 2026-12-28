@@ -591,6 +591,7 @@ The following is sample output from the Hierarchical format.
 | `writeOnly` | When enabled, rejects supplied properties marked `writeOnly: true` and permits their omission from `required`, `dependentRequired` and array-valued `dependencies`. | `null` |
 | `maxEvaluationSteps`          | Maximum admitted schema-entry and keyword-dispatch steps per validation or walk execution. Zero means unlimited; negative values are rejected. See [Validation execution limits](doc/validation-execution-limits.md). | `0` |
 | `maxEvaluationDepth`          | Maximum simultaneously active schema evaluation frames, including the root, references, and schema wrappers. Zero means unlimited; negative values are rejected. | `0` |
+| `maxErrors`                   | Maximum reported errors. Discarded branch errors do not count. The next reported error aborts with `ValidationLimitExceededException` (`LimitKind.ERRORS`). Zero means unlimited. Negative values are rejected. | `0` |
 
 Collecting annotations reports the schema values of `readOnly` and `writeOnly` independently of the execution policies.
 When a policy is enabled, only the boolean `false` disables its assertion, even if the schema uses a non-boolean value.
@@ -679,7 +680,7 @@ An instance consisting of `"x"` wrapped in eight nested arrays is only 19 bytes,
 
 `failFast` is suspended while alternatives are evaluated: a failing alternative does not by itself mean that `anyOf` or `oneOf` fails. `OutputFormat.BOOLEAN` and `OutputFormat.FLAG` still accumulate errors internally before formatting the result, so these options do not prevent this growth. `cacheRefs` caches referenced schemas, not validation results, and does not address it either.
 
-For applications processing untrusted instances, configure `maxEvaluationSteps` and `maxEvaluationDepth` using the registry's `executionContextCustomizer` or a per-call customizer. Both default to unlimited. Exhaustion throws `ValidationLimitExceededException` in every output format and when walking, including without validation; it does not mean the instance is invalid. Retry requires a fresh execution context. See [Validation execution limits](doc/validation-execution-limits.md) for configuration and handling.
+For applications processing untrusted instances, configure `maxEvaluationSteps`, `maxEvaluationDepth`, and `maxErrors` using the registry's `executionContextCustomizer` or a per-call customizer. All default to unlimited. Exhaustion throws `ValidationLimitExceededException` in every output format and when walking, including without validation; it does not mean the instance is invalid. Retry requires a fresh execution context. See [Validation execution limits](doc/validation-execution-limits.md) for configuration and handling.
 
 These limits contain repeated expansion but do not eliminate exponential evaluation or interrupt work inside a keyword, such as a large collection scan, regular expression, remote retrieval, or application callback. Review recursive schemas for overlapping alternatives and simplify shared constraints where semantics permit. Apply input nesting limits before validation and use isolated workers where hard resource guarantees are required. Input byte limits alone may still admit costly instances; increasing the heap does not resolve the exponential growth.
 

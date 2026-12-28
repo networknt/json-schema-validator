@@ -145,7 +145,8 @@ public class OneOfValidator extends BaseKeywordValidator {
                                  * If there are any successful schemas as per anyOf, all these errors will be
                                  * discarded.
                                  */
-                                discriminatorErrors = new ArrayList<>(subSchemaErrors);
+                                discriminatorErrors = new ArrayList<>();
+                                executionContext.mergeErrors(discriminatorErrors, subSchemaErrors);
                                 allErrors = null; // This is no longer needed
                             }
                         }
@@ -155,7 +156,7 @@ public class OneOfValidator extends BaseKeywordValidator {
                             if (allErrors == null) {
                                 allErrors = new ArrayList<>();
                             }
-                            allErrors.addAll(subSchemaErrors);
+                            executionContext.mergeErrors(allErrors, subSchemaErrors);
                         }
                     }
                 } else if (!subSchemaErrors.isEmpty() && reportChildErrors(executionContext)) {
@@ -163,7 +164,7 @@ public class OneOfValidator extends BaseKeywordValidator {
                     if (allErrors == null) {
                         allErrors = new ArrayList<>();
                     }
-                    allErrors.addAll(subSchemaErrors);
+                    executionContext.mergeErrors(allErrors, subSchemaErrors);
                 }
                 index++;
             }
@@ -216,9 +217,9 @@ public class OneOfValidator extends BaseKeywordValidator {
             executionContext.addError(message);
 
             if (discriminatorErrors != null) {
-                existingErrors.addAll(discriminatorErrors);
+                executionContext.mergeErrors(existingErrors, discriminatorErrors);
             } else if (allErrors != null) {
-                existingErrors.addAll(allErrors);
+                executionContext.mergeErrors(existingErrors, allErrors);
             }
         }
         return;

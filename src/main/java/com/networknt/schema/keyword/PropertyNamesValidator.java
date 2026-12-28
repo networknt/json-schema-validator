@@ -37,28 +37,18 @@ public class PropertyNamesValidator extends BaseKeywordValidator implements Keyw
 
     public void validate(ExecutionContext executionContext, JsonNode node, JsonNode rootNode, NodePath instanceLocation) {
         List<Error> schemaErrors = new ArrayList<>();
-        List<Error> propertyNameErrors = new ArrayList<>();
-        try (FailFastScope evaluation = new FailFastScope(executionContext, schemaErrors)) {
-            for (Iterator<String> it = node.propertyNames().iterator(); it.hasNext(); ) {
-                final String pname = it.next();
-                final StringNode pnameText = StringNode.valueOf(pname);
-                innerSchema.validate(executionContext, pnameText, node, instanceLocation.append(pname));
-                for (final Error schemaError : schemaErrors) {
-                    propertyNameErrors.add(
-                            error().property(pname).instanceNode(node).instanceLocation(instanceLocation)
-                                    .evaluationPath(executionContext.getEvaluationPath()).locale(executionContext.getExecutionConfig().getLocale())
-                                    .arguments(pname, schemaError.getMessage()).build());
-                }
-                schemaErrors.clear();
-                if (evaluation.wasFailFast() && !propertyNameErrors.isEmpty()) {
-                    break;
-                }
+        for (Iterator<String> it = node.propertyNames().iterator(); it.hasNext(); ) {
+            String pname = it.next();
+            schemaErrors.clear();
+            try (FailFastScope ignored = new FailFastScope(executionContext, schemaErrors)) {
+                innerSchema.validate(executionContext, StringNode.valueOf(pname), node, instanceLocation.append(pname));
             }
-        }
-        // Report through the execution context so fail fast and execution
-        // contexts that override addError see the errors
-        for (Error propertyNameError : propertyNameErrors) {
-            executionContext.addError(propertyNameError);
+            // Report each name immediately, with the enclosing list and fail-fast policy restored.
+            for (Error schemaError : schemaErrors) {
+                executionContext.addError(error().property(pname).instanceNode(node).instanceLocation(instanceLocation)
+                        .evaluationPath(executionContext.getEvaluationPath()).locale(executionContext.getExecutionConfig().getLocale())
+                        .arguments(pname, schemaError.getMessage()).build());
+            }
         }
     }
 

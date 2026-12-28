@@ -29,6 +29,8 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Added
 
+- Add the optional `maxErrors` execution limit. Reporting more errors than the limit aborts validation with `ValidationLimitExceededException` (`LimitKind.ERRORS`). Discarded branch errors do not count. The default is unlimited. [#1418](https://github.com/networknt/json-schema-validator/issues/1418)
+
 - `readOnly` and `writeOnly` are reported as annotations at the instance location they apply to when annotation collection is enabled. This is the keyword value in the schema; it has nothing to do with the `readOnly` and `writeOnly` execution config options. [#1376](https://github.com/networknt/json-schema-validator/pull/1376)
 - `Annotation.isSchemaNodeAnnotation()` and `Annotation.Builder.schemaNodeAnnotation(boolean)` report whether an annotation is the raw value of its schema node rather than an applicator result. [#1376](https://github.com/networknt/json-schema-validator/pull/1376)
 
