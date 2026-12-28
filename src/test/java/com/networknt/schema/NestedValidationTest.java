@@ -24,8 +24,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -33,6 +35,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.StringNode;
+import com.networknt.schema.annotation.Annotation;
 import com.networknt.schema.annotation.Annotations;
 import com.networknt.schema.dialect.Dialect;
 import com.networknt.schema.dialect.Dialects;
@@ -461,6 +464,50 @@ class NestedValidationTest {
             schema("{\"type\":\"string\"}").walk(context, StringNode.valueOf("x"), true);
             assertEquals(2, context.getAnnotations().asMap().values().stream().mapToInt(List::size).sum());
         }
+    }
+
+    @Test
+    void failedWalkDropsTitlesFromNestedFormattedValidations() {
+        Schema first = schema("{\"title\":\"first\"}");
+        Schema second = schema("{\"title\":\"second\"}");
+        Schema outer = schema("{\"type\":\"integer\"}");
+        for (OutputFormat<OutputUnit> format : List.of(OutputFormat.LIST, OutputFormat.HIERARCHICAL)) {
+            ExecutionContext context = onType(event -> {
+                ExecutionContext active = event.getExecutionContext();
+                JsonNode input = event.getInstanceNode();
+                // Seed the parent annotations so the formatted call must merge its pending titles.
+                first.validate(active, input, OutputFormat.RESULT);
+                assertTrue(second.validate(active, input, format).isValid());
+            });
+            context.executionConfig(config -> config.annotationCollectionEnabled(true).annotationCollectionFilter(k -> true));
+
+            Result result = outer.walk(context, StringNode.valueOf("x"), true);
+            assertEquals(List.of("type"), result.getErrors().stream().map(Error::getKeyword).toList());
+            assertEquals(Map.of("first", false, "second", false), titleValidity(context), format.getClass().getName());
+        }
+    }
+
+    @Test
+    void nonValidatingWalkKeepsSuccessfulTitlesDespiteListenerErrors() {
+        Schema passing = schema("{\"title\":\"passing\"}");
+        Schema failing = schema("{\"title\":\"failing\",\"minLength\":3}");
+        ExecutionContext context = onType(event -> {
+            ExecutionContext active = event.getExecutionContext();
+            JsonNode input = event.getInstanceNode();
+            passing.validate(active, input, OutputFormat.RESULT);
+            failing.validate(active, input, OutputFormat.RESULT);
+        });
+        context.executionConfig(config -> config.annotationCollectionEnabled(true).annotationCollectionFilter(k -> true));
+
+        Result result = schema("{\"type\":\"integer\"}").walk(context, StringNode.valueOf("x"), false);
+        assertEquals(List.of("minLength"), result.getErrors().stream().map(Error::getKeyword).toList());
+        assertEquals(Map.of("passing", true, "failing", false), titleValidity(context));
+    }
+
+    private static Map<String, Boolean> titleValidity(ExecutionContext context) {
+        return context.getAnnotations().asMap().values().stream().flatMap(List::stream)
+                .filter(annotation -> "title".equals(annotation.getKeyword()))
+                .collect(Collectors.toMap(Annotation::getValue, Annotation::isValid));
     }
 
     @ParameterizedTest

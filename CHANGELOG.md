@@ -6,9 +6,14 @@ This format is based on [Keep a Changelog](http://keepachangelog.com/).
 This project does not adhere to [Semantic Versioning](https://semver.org/) and minor version changes can have incompatible API changes. These incompatible API changes will largely affect those who have custom validator or walker implementations. Those who just use the library to validate using the standard JSON Schema Draft specifications may not need changes.
 ## [Unreleased]
 
+### Added
+
+- `ExecutionContext.withIsolatedAnnotations(Runnable)` lets validators evaluate a synthetic instance with a temporary annotation store. The caller's annotations are restored even if the evaluation throws.
+
 ### Fixed
 
 - Apply `propertyDependencies` only to string-valued properties, avoiding coercion and exceptions for other JSON types.
+- Do not collect property-name annotations at the corresponding property value location.
 
 ## 3.1.0- 2026-12-28
 
