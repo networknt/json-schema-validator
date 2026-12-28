@@ -172,6 +172,26 @@ class JsonWalkApplyDefaultsTest {
         assertEquals(new ObjectMapper().readTree("{\"list\":[[]],\"tuple\":[[],[]]}"), second);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void nestedDefaultsStayIsolatedWhenPropertiesReferenceTheSameDefault(boolean validate) throws IOException {
+        ObjectMapper mapper = new ObjectMapper();
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema(
+                "{\"$defs\":{\"shared\":{\"default\":{}}},\"properties\":{"
+                        + "\"a\":{\"$ref\":\"#/$defs/shared\",\"properties\":{\"x\":{\"default\":1}}},"
+                        + "\"b\":{\"$ref\":\"#/$defs/shared\",\"properties\":{\"y\":{\"default\":2}}}}}",
+                InputFormat.JSON);
+        WalkConfig config = WalkConfig.builder()
+                .applyDefaultsStrategy(ApplyDefaultsStrategy.builder().applyPropertyDefaults(true).build()).build();
+        JsonNode input = mapper.createObjectNode();
+
+        Result result = schema.walk(input, validate, context -> context.setWalkConfig(config));
+
+        assertThat(result.getErrors(), Matchers.empty());
+        assertEquals(mapper.readTree("{\"a\":{\"x\":1},\"b\":{\"y\":2}}"), input);
+        assertEquals(mapper.createObjectNode(), schema.getSchemaNode().at("/$defs/shared/default"));
+    }
+
     @Test
     void testIllegalArgumentException() {
         try {
