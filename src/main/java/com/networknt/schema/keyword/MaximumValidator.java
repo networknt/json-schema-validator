@@ -60,6 +60,9 @@ public class MaximumValidator extends BaseKeywordValidator {
             this.typedMaximum = new ThresholdMixin() {
                 @Override
                 public boolean crossesThreshold(JsonNode node) {
+                    if (JsonNodeTypes.isNonFiniteNumber(node)) {
+                        return node.doubleValue() > 0;
+                    }
                     if (node.isBigInteger()) {
                         //node.isBigInteger is not trustable, the type BigInteger doesn't mean it is a big number.
                         int compare = node.bigIntegerValue().compareTo(new BigInteger(schemaNode.asText()));
@@ -91,11 +94,8 @@ public class MaximumValidator extends BaseKeywordValidator {
                     if (schemaNode.isDouble() && schemaNode.doubleValue() == Double.NEGATIVE_INFINITY) {
                         return true;
                     }
-                    if (node.isDouble() && node.doubleValue() == Double.NEGATIVE_INFINITY) {
-                        return false;
-                    }
-                    if (node.isDouble() && node.doubleValue() == Double.POSITIVE_INFINITY) {
-                        return true;
+                    if (JsonNodeTypes.isNonFiniteNumber(node)) {
+                        return node.doubleValue() > 0;
                     }
                     final BigDecimal max = new BigDecimal(maximumText);
                     BigDecimal value = new BigDecimal(node.asText());
