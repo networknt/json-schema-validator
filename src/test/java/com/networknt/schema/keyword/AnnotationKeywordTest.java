@@ -116,10 +116,12 @@ class AnnotationKeywordTest {
      */
     @Test
     void booleanContentSchemaIsReported() {
-        assertEquals(Boolean.TRUE,
-                value("{\"contentSchema\":true}", "contentSchema", Dialects.getDraft202012()));
-        assertEquals(Boolean.FALSE,
-                value("{\"contentSchema\":false}", "contentSchema", Dialects.getDraft202012()));
+        for (boolean expected : new boolean[] { true, false }) {
+            Schema schema = schema(Dialects.getDraft202012(),
+                    "{\"contentMediaType\":\"application/json\",\"contentSchema\":" + expected + "}");
+            ExecutionContext context = AnnotationCapture.validate(schema, "\"42\"", null);
+            assertEquals(expected, AnnotationCapture.of(context, ROOT, "contentSchema").getValue());
+        }
     }
 
     /**
