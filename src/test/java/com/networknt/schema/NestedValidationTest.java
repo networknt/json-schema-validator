@@ -165,6 +165,33 @@ class NestedValidationTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
+    void successfulNestedValidationPreservesOuterWalkErrors(boolean useBoolean) throws Exception {
+        Schema inner = schema("{\"type\":\"string\"}");
+        Schema outer = schema("{\"properties\":{\"a\":{\"type\":\"string\",\"minLength\":2},"
+                + "\"b\":{\"type\":\"string\",\"minLength\":2}}}");
+        List<String> paths = new ArrayList<>();
+        ExecutionContext context = onType(event -> {
+            ExecutionContext active = event.getExecutionContext();
+            if (useBoolean) {
+                assertTrue(inner.validate(active, event.getInstanceNode(), OutputFormat.BOOLEAN));
+            } else {
+                assertTrue(inner.validate(active, event.getInstanceNode(), OutputFormat.DEFAULT).isEmpty());
+            }
+            paths.add(active.getEvaluationPath().toString());
+        });
+
+        JsonNode input = JsonMapperFactory.getInstance().readTree("{\"a\":\"x\",\"b\":\"y\"}");
+        Result result = outer.walk(context, input, true);
+
+        assertEquals(Arrays.asList("/properties/a", "/properties/b"), paths);
+        assertFalse(context.isFailFast());
+        assertEquals(2, result.getErrors().size());
+        assertEquals("/properties/a/minLength", result.getErrors().get(0).getEvaluationPath().toString());
+        assertEquals("/properties/b/minLength", result.getErrors().get(1).getEvaluationPath().toString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
     void nestedPredicateDoesNotEnableFailFastForCaller(boolean useFlag) {
         Schema integer = schema("{\"type\":\"integer\"}");
         ExecutionContext context = onType(event -> {
