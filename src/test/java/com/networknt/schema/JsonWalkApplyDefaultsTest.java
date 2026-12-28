@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.networknt.schema.walk.ApplyDefaultsStrategy;
 import com.networknt.schema.walk.WalkConfig;
 
@@ -123,6 +125,71 @@ class JsonWalkApplyDefaultsTest {
                                                "/outer/badArray/1: null found, string expected",
                                                "/outer/reference: required property 'stringValue_missing' not found"));
         assertEquals(inputNodeOriginal, inputNode);
+    }
+
+    @Test
+    void appliedDefaultsDoNotShareTheSchemaNode() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema(
+                "{\"properties\":{\"object\":{\"default\":{}},"
+                        + "\"items\":{\"items\":{\"default\":[]}},"
+                        + "\"tuple\":{\"prefixItems\":[{\"default\":[]}]}}}",
+                InputFormat.JSON);
+        WalkConfig walkConfig = WalkConfig.builder()
+                .applyDefaultsStrategy(new ApplyDefaultsStrategy(true, true, true)).build();
+        String input = "{\"items\":[null,null],\"tuple\":[null]}";
+        String expected = "{\"items\":[[],[]],\"tuple\":[[]],\"object\":{}}";
+
+        JsonNode first = new ObjectMapper().readTree(input);
+        schema.walk(first, true, executionContext -> executionContext.setWalkConfig(walkConfig));
+        ((ObjectNode) first.get("object")).put("changed", true);
+        ((ArrayNode) first.get("items").get(0)).add(1);
+        ((ArrayNode) first.get("tuple").get(0)).add(1);
+        assertEquals(0, first.get("items").get(1).size());
+
+        JsonNode second = new ObjectMapper().readTree(input);
+        schema.walk(second, true, executionContext -> executionContext.setWalkConfig(walkConfig));
+        assertEquals(new ObjectMapper().readTree(expected), second);
+    }
+
+    @Test
+    void appliedDefaultsDoNotShareTheSchemaNodeWithDraft7Items() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7).getSchema(
+                "{\"properties\":{\"list\":{\"items\":{\"default\":[]}},"
+                        + "\"tuple\":{\"items\":[{\"default\":[]}],\"additionalItems\":{\"default\":[]}}}}",
+                InputFormat.JSON);
+        WalkConfig walkConfig = WalkConfig.builder()
+                .applyDefaultsStrategy(new ApplyDefaultsStrategy(true, true, true)).build();
+        String input = "{\"list\":[null],\"tuple\":[null,null]}";
+
+        JsonNode first = new ObjectMapper().readTree(input);
+        schema.walk(first, true, executionContext -> executionContext.setWalkConfig(walkConfig));
+        ((ArrayNode) first.get("list").get(0)).add(1);
+        ((ArrayNode) first.get("tuple").get(0)).add(1);
+        ((ArrayNode) first.get("tuple").get(1)).add(1);
+
+        JsonNode second = new ObjectMapper().readTree(input);
+        schema.walk(second, true, executionContext -> executionContext.setWalkConfig(walkConfig));
+        assertEquals(new ObjectMapper().readTree("{\"list\":[[]],\"tuple\":[[],[]]}"), second);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void nestedDefaultsStayIsolatedWhenPropertiesReferenceTheSameDefault(boolean validate) throws IOException {
+        ObjectMapper mapper = new ObjectMapper();
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema(
+                "{\"$defs\":{\"shared\":{\"default\":{}}},\"properties\":{"
+                        + "\"a\":{\"$ref\":\"#/$defs/shared\",\"properties\":{\"x\":{\"default\":1}}},"
+                        + "\"b\":{\"$ref\":\"#/$defs/shared\",\"properties\":{\"y\":{\"default\":2}}}}}",
+                InputFormat.JSON);
+        WalkConfig config = WalkConfig.builder()
+                .applyDefaultsStrategy(ApplyDefaultsStrategy.builder().applyPropertyDefaults(true).build()).build();
+        JsonNode input = mapper.createObjectNode();
+
+        Result result = schema.walk(input, validate, context -> context.setWalkConfig(config));
+
+        assertThat(result.getErrors(), Matchers.empty());
+        assertEquals(mapper.readTree("{\"a\":{\"x\":1},\"b\":{\"y\":2}}"), input);
+        assertEquals(mapper.createObjectNode(), schema.getSchemaNode().at("/$defs/shared/default"));
     }
 
     @Test

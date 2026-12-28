@@ -150,7 +150,7 @@ public class PropertiesValidator extends BaseKeywordValidator {
             boolean applyDefault = propertyNode == null || (propertyNode.isNull() && executionContext.getWalkConfig()
                     .getApplyDefaultsStrategy().shouldApplyPropertyDefaultsIfNull());
             if (applyDefault) {
-                node.set(entry.getKey(), defaultNode);
+                node.set(entry.getKey(), defaultNode.deepCopy());
             }
         }
     }
