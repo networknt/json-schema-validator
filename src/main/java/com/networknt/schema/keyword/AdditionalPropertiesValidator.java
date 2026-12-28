@@ -25,6 +25,8 @@ import com.networknt.schema.annotation.Annotation;
 import com.networknt.schema.path.NodePath;
 import com.networknt.schema.regex.RegularExpression;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -107,8 +109,12 @@ public class AdditionalPropertiesValidator extends BaseKeywordValidator {
             }
         }
 
-        for (Iterator<Entry<String, JsonNode>> it = node.properties().iterator(); it.hasNext(); ) {
-            Entry<String, JsonNode> entry = it.next();
+        // Child walk listeners can add properties to the object being traversed.
+        Collection<Entry<String, JsonNode>> fields = node.properties();
+        if (walk && additionalPropertiesSchema != null) {
+            fields = new ArrayList<>(fields);
+        }
+        for (Entry<String, JsonNode> entry : fields) {
             String pname = entry.getKey();
             if (!allowedProperties.contains(pname)
                     && !handledByPatternProperties(executionContext, pname, instanceLocation)) {
@@ -151,9 +157,11 @@ public class AdditionalPropertiesValidator extends BaseKeywordValidator {
             return;
         }
 
-        // Else continue walking.
-        for (Iterator<String> it = node.propertyNames().iterator(); it.hasNext(); ) {
-            String pname = it.next();
+        Collection<String> names = node.propertyNames();
+        if (additionalPropertiesSchema != null) {
+            names = new ArrayList<>(names);
+        }
+        for (String pname : names) {
             if (!allowedProperties.contains(pname)
                     && !handledByPatternProperties(executionContext, pname, instanceLocation)) {
                 if (allowAdditionalProperties) {

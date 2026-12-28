@@ -13,6 +13,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 ### Fixed
 
 - Walk each matching `patternProperties` schema so child keyword listeners run and configured defaults apply to matching values, with or without validation.
+- Allow child listeners to add properties during `additionalProperties` walks without interrupting traversal of the original properties.
 - With an integer bound and `"type": "integer"`, or a `type` array that lists `integer`, `maximum`, `minimum`, `exclusiveMaximum` and `exclusiveMinimum` now compare a fractional number exactly instead of truncating it. With `["integer", "number"]`, `5.5` no longer passes `"maximum": 5`; with `"type": "integer"` it now reports `maximum` in addition to `type`. A floating-point value outside the `long` range, such as `1e20`, gets a normal result instead of throwing `JsonNodeException`.
 - Walk schema-valued legacy `dependencies` with the dependency name in listener evaluation paths, including when validation is disabled or an optional property is missing. With property defaults enabled, these walks now apply defaults to the input object. A non-validating walk applies them even when the triggering property is absent.
 - Prevent dependency walks from failing when defaults add properties during traversal. Non-validating walks now stop reference cycles at the same instance location while still visiting recursive child properties.
