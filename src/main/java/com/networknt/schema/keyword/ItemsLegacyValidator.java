@@ -218,7 +218,7 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
         boolean collectAnnotations = hasUnevaluatedItemsInEvaluationPath(executionContext);
 
         // Add items annotation
-        if (collectAnnotations || collectAnnotations(executionContext)) {
+        if (node != null && node.isArray() && (collectAnnotations || collectAnnotations(executionContext))) {
             if (this.schema != null) {
                 // Applies to all
                 executionContext.getAnnotations()
@@ -227,7 +227,7 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
                                 .keyword(getKeyword()).value(true).build());
             } else if (this.tupleSchema != null) {
                 // Tuples
-                int items = node.isArray() ? node.size() : 1;
+                int items = node.size();
                 int schemas = this.tupleSchema.size();
                 if (items > schemas) {
                     // More items than schemas so the keyword only applied to the number of schemas
