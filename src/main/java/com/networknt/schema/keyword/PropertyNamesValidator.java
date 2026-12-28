@@ -36,26 +36,29 @@ public class PropertyNamesValidator extends BaseKeywordValidator implements Keyw
     }
 
     public void validate(ExecutionContext executionContext, JsonNode node, JsonNode rootNode, NodePath instanceLocation) {
-        
-
-        List<Error> existingErrors = executionContext.getErrors();
         List<Error> schemaErrors = new ArrayList<>();
-        executionContext.setErrors(schemaErrors);
-        try {
+        List<Error> propertyNameErrors = new ArrayList<>();
+        try (FailFastScope evaluation = new FailFastScope(executionContext, schemaErrors)) {
             for (Iterator<String> it = node.fieldNames(); it.hasNext(); ) {
                 final String pname = it.next();
                 final TextNode pnameText = TextNode.valueOf(pname);
                 innerSchema.validate(executionContext, pnameText, node, instanceLocation.append(pname));
                 for (final Error schemaError : schemaErrors) {
-                    existingErrors.add(
+                    propertyNameErrors.add(
                             error().property(pname).instanceNode(node).instanceLocation(instanceLocation)
                                     .evaluationPath(executionContext.getEvaluationPath()).locale(executionContext.getExecutionConfig().getLocale())
                                     .arguments(pname, schemaError.getMessage()).build());
                 }
                 schemaErrors.clear();
+                if (evaluation.wasFailFast() && !propertyNameErrors.isEmpty()) {
+                    break;
+                }
             }
-        } finally {
-            executionContext.setErrors(existingErrors);
+        }
+        // Report through the execution context so fail fast and execution
+        // contexts that override addError see the errors
+        for (Error propertyNameError : propertyNameErrors) {
+            executionContext.addError(propertyNameError);
         }
     }
 

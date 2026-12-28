@@ -113,9 +113,14 @@ Step totals describe dispatch boundaries, not CPU instructions or allocated erro
 
 Mutable accounting belongs to `ExecutionContext`, not a cached schema, registry, static field, or thread-local. A shared schema can run concurrently with separate contexts; each context is confined to one execution at a time.
 
-Nested references, applicators, and listeners using the same context share an active limited execution. During that execution, reentrant convenience calls retain the caller's evaluation path. Unlimited convenience calls start at the root and restore the caller's path on return. A callback creating a different context starts an independent execution.
+### Nested calls
 
-Nested formatted calls restore the caller's execution configuration and fail-fast setting. A keyword delegating to `validate` with `DEFAULT`, `LIST`, `HIERARCHICAL` or a custom format contributes errors to the caller. Nested `BOOLEAN`, `FLAG` and `RESULT` validations and all nested formatted walks use separate error lists. A nested `Result.getErrors()` retains that list while the execution context and annotations remain shared.
+Nested references, applicators, and listeners using the same context share an execution budget and retain the caller's evaluation path. A callback creating a different context starts an independent execution.
+
+Nested formatted `validate` and `walk` calls return only their own errors and restore the caller's execution configuration, walk listeners, and fail-fast setting. This applies even with both limits disabled.
+
+- Use `BOOLEAN` or `FLAG` to test a condition. The verdict is returned even when the caller is fail-fast. These checks isolate annotations and leave the enclosing schema's errors unchanged. A custom keyword that explicitly installs a private error list can still inspect the diagnostics in that list before restoring the original.
+- All other formats delegate validation. After formatting, the nested call appends its errors to the caller. A fail-fast caller stops at the first delegated error. A nested `Result.getErrors()` retains the nested list independently of later changes to the caller's errors.
 
 Normal completion and ordinary fail-fast unwinding release accounting so a subsequent independent call gets a fresh budget. This does not change existing requirements for managing retained errors and annotations when reusing a context.
 
@@ -129,7 +134,7 @@ Public `getErrors()` and `getAnnotations()` throw the original exception after a
 
 Post-walk callbacks for admitted keywords retain their cleanup lifecycle while an abort unwinds. Listeners must check `event.getExecutionContext().isEvaluationAborted()` before interpreting their diagnostic slice. During an abort the supplied slice is empty because partial diagnostics are not a verdict; `getEvaluationAbort()` provides the reason and denied locations.
 
-With a limit enabled, the schema checks that each keyword restores the original error list before calling post-walk listeners. Applicators restore temporary branch lists in `finally`. Unfinished branch errors are not merged into their parent. With both limits disabled, a keyword listener can replace the list between keywords. The schema keeps the original slice start where it still fits.
+With either limit enabled, listeners must not replace the error list with `setErrors`. A keyword using a temporary list must restore the original in `finally`. The walk checks list identity before and after keyword post-walk listeners and throws `IllegalStateException` on replacement. Unfinished branch errors are discarded. With both limits disabled, a listener can replace or clear the list. Keyword, property, and item listeners receive a slice starting at the original offset or at the new end if the list is shorter.
 
 If a post-walk callback fails during a limit abort, the limit exception remains primary. The callback failure is added as a suppressed exception unless its causes or suppressed exceptions already reference the abort. This avoids a cycle through the abort's serialization proxy. Callbacks can still block or perform expensive work.
 

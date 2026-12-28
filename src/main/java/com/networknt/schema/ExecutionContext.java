@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
+import com.networknt.schema.annotation.Annotation;
 import com.networknt.schema.annotation.Annotations;
 import com.networknt.schema.keyword.DiscriminatorState;
 import com.networknt.schema.path.NodePath;
@@ -179,9 +180,11 @@ public class ExecutionContext {
     private WalkConfig walkConfig = null;
     private CollectorContext collectorContext = null;
 
-    private Annotations annotations = null;
+    private EvaluationAnnotations annotations = null;
 //    private InstanceResults instanceResults = null;
     private List<Error> errors = new ArrayList<>();
+    // The active schema's list, even while a keyword installs a temporary one.
+    List<Error> evaluationErrors;
 
     private final DiscriminatorMapping discriminatorMapping;
 
@@ -271,9 +274,9 @@ public class ExecutionContext {
      */
     private Boolean failFast = null;
 
-    NestedEvaluation nestedEvaluation(OutputFormat<?> format, boolean walk) {
+    NestedEvaluation nestedEvaluation(OutputFormat<?> format) {
         checkEvaluationAborted();
-        return evaluationSchema.isEmpty() ? null : new NestedEvaluation(format, walk);
+        return evaluationSchema.isEmpty() ? null : new NestedEvaluation(format);
     }
 
     // A formatted call from a keyword or listener shares the active budget.
@@ -283,29 +286,44 @@ public class ExecutionContext {
         private final Boolean callerFailFast = failFast;
         private final NodePath callerPath = evaluationPath;
         private final List<Error> callerErrors = errors;
-        private final boolean sharedErrors;
+        private final WalkConfig callerWalkConfig = walkConfig;
+        private final EvaluationAnnotations callerAnnotations = annotations;
+        private final boolean predicate;
 
-        private NestedEvaluation(OutputFormat<?> format, boolean walk) {
-            // Only validate calls format.customize and catches fail-fast assertions.
-            boolean predicate = !walk && (format instanceof OutputFormat.Boolean || format instanceof OutputFormat.Flag);
-            sharedErrors = !walk && !predicate && !(format instanceof OutputFormat.Result);
-            if (!sharedErrors) {
-                errors = new ArrayList<>();
-            }
+        private NestedEvaluation(OutputFormat<?> format) {
+            predicate = format instanceof OutputFormat.Boolean || format instanceof OutputFormat.Flag;
+            errors = new ArrayList<>();
+            failFast = null;
             if (predicate) {
-                failFast = null;
+                annotations = null;
             }
         }
 
-        void recordDelegatedError(Error error) {
-            // addError normally appended it already, unless a keyword used a temporary list.
-            if (sharedErrors && (callerErrors.isEmpty() || callerErrors.get(callerErrors.size() - 1) != error)) {
-                callerErrors.add(error);
+        // Format only this call's errors. Publish them only after successful formatting.
+        void complete() {
+            checkEvaluationAborted();
+            if (errors.isEmpty()) {
+                return;
+            }
+            // A keyword may explicitly install a private list to inspect a probe's diagnostics.
+            if (callerErrors != evaluationErrors) {
+                callerErrors.addAll(errors);
+            } else if (!predicate) {
+                if (callerFailFast != null ? callerFailFast : callerConfig.isFailFast()) {
+                    Error first = errors.get(0);
+                    callerErrors.add(first);
+                    throw new FailFastAssertionException(first);
+                }
+                callerErrors.addAll(errors);
             }
         }
 
         @Override
         public void close() {
+            walkConfig = callerWalkConfig;
+            if (predicate) {
+                annotations = callerAnnotations;
+            }
             executionConfig = callerConfig;
             failFast = callerFailFast;
             evaluationPath = callerPath;
@@ -410,10 +428,42 @@ public class ExecutionContext {
         this.executionConfig = executionConfig;
     }
 
+    // Keep insertion order across instance locations without changing the output map.
+    // Successful children remain pending until their enclosing schemas have succeeded.
+    private static final class EvaluationAnnotations extends Annotations {
+        private final List<Annotation> pending = new ArrayList<>();
+
+        @Override
+        public void put(Annotation annotation) {
+            super.put(annotation);
+            pending.add(annotation);
+        }
+    }
+
+    int annotationMark() {
+        return annotations == null ? 0 : annotations.pending.size();
+    }
+
+    void finishAnnotations(int mark, boolean valid) {
+        if (annotations == null) {
+            return;
+        }
+        List<Annotation> pending = annotations.pending;
+        if (!valid) {
+            // A failed child is removed here, so a failed ancestor never revisits it.
+            while (pending.size() > mark) {
+                pending.remove(pending.size() - 1).setValid(false);
+            }
+        }
+        if (evaluationSchema.isEmpty()) {
+            pending.clear();
+        }
+    }
+
     public Annotations getAnnotations() {
         checkEvaluationAborted();
         if (this.annotations == null) {
-            this.annotations = new Annotations();
+            this.annotations = new EvaluationAnnotations();
         }
         return annotations;
     }
@@ -460,6 +510,17 @@ public class ExecutionContext {
     public List<Error> getErrors() {
         checkEvaluationAborted();
         return this.errors;
+    }
+
+    /**
+     * Returns the walk listener slice, allowing for a listener that cleared errors.
+     *
+     * @param start error count at the start of the walk
+     * @return the remaining errors since that offset
+     */
+    public List<Error> getErrorsSince(int start) {
+        List<Error> current = getErrors();
+        return current.subList(Math.min(start, current.size()), current.size());
     }
 
     public void addError(Error error) {

@@ -29,6 +29,17 @@ import org.junit.jupiter.api.Test;
  */
 class RefValidatorTest {
     @Test
+    void resolveChildAgainstRootRelativeId() {
+        String mainSchema = "{\"$id\":\"/main.json\",\"$ref\":\"child.json\"}";
+        SchemaRegistry registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
+                builder -> builder.resourceLoaders(loaders -> loaders.resources(
+                        Collections.singletonMap("/child.json", "{\"type\":\"integer\"}"))));
+        Schema schema = registry.getSchema(mainSchema);
+        assertTrue(schema.validate("1", InputFormat.JSON).isEmpty());
+        assertEquals(1, schema.validate("\"string\"", InputFormat.JSON).size());
+    }
+
+    @Test
     void resolveSamePathDotSlash() {
         String mainSchema = "{\r\n"
                 + "  \"$id\": \"https://www.example.com/schema/test.json\",\r\n"
@@ -102,6 +113,61 @@ class RefValidatorTest {
         Schema jsonSchema = factory.getSchema(mainSchema);
         List<Error> messages = jsonSchema.validate("\"string\"", InputFormat.JSON);
         assertEquals(1, messages.size());
+    }
+
+    @Test
+    void resolveNetworkPath() {
+        String mainSchema = "{\r\n"
+                + "  \"$id\": \"https://www.example.com/schema/test.json\",\r\n"
+                + "  \"$ref\": \"//www.example.org/integer.json\"\r\n"
+                + "}";
+
+        String otherSchema = "{\r\n"
+                + "  \"type\": \"integer\"\r\n"
+                + "}";
+
+        SchemaRegistry factory = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
+                builder -> builder.resourceLoaders(resourceLoaders -> resourceLoaders.resources(
+                        Collections.singletonMap("https://www.example.org/integer.json", otherSchema))));
+        Schema jsonSchema = factory.getSchema(mainSchema);
+        List<Error> messages = jsonSchema.validate("\"string\"", InputFormat.JSON);
+        assertEquals(1, messages.size());
+    }
+
+    @Test
+    void resolveRootPathWithDotSegmentsToEmbeddedSchema() {
+        String mainSchema = "{\r\n"
+                + "  \"$id\": \"https://a.com/x.json\",\r\n"
+                + "  \"$ref\": \"/a/../c.json\",\r\n"
+                + "  \"$defs\": {\r\n"
+                + "    \"c\": {\r\n"
+                + "      \"$id\": \"https://a.com/a/../c.json\",\r\n"
+                + "      \"type\": \"integer\"\r\n"
+                + "    }\r\n"
+                + "  }\r\n"
+                + "}";
+
+        assertResolvesLocallyToInteger(mainSchema);
+    }
+
+    @Test
+    void resolveRootIdWithDotSegments() {
+        assertResolvesLocallyToInteger(
+                "{\r\n"
+                + "  \"$id\": \"https://a.com/a/../c.json\",\r\n"
+                + "  \"$ref\": \"https://a.com/a/../c.json#/$defs/t\",\r\n"
+                + "  \"$defs\": { \"t\": { \"type\": \"integer\" } }\r\n"
+                + "}");
+    }
+
+    private void assertResolvesLocallyToInteger(String mainSchema) {
+        SchemaRegistry factory = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
+                builder -> builder.resourceLoaders(loaders -> loaders.values(values -> values.add(0, iri -> {
+                    throw new AssertionError("Unexpected load of " + iri);
+                }))));
+        Schema schema = factory.getSchema(mainSchema);
+        assertTrue(schema.validate("1", InputFormat.JSON).isEmpty());
+        assertEquals(1, schema.validate("\"string\"", InputFormat.JSON).size());
     }
 
     @Test

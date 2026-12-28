@@ -18,6 +18,8 @@ package com.networknt.schema;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -31,6 +33,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.TextNode;
+import com.networknt.schema.annotation.Annotations;
 import com.networknt.schema.dialect.Dialect;
 import com.networknt.schema.dialect.Dialects;
 import com.networknt.schema.keyword.AbstractKeyword;
@@ -102,7 +105,7 @@ class NestedValidationTest {
                 integer.validate(event.getExecutionContext(), event.getInstanceNode(), OutputFormat.RESULT)));
         schema("{\"type\":\"string\"}").walk(context, TextNode.valueOf("x"), true);
         assertEquals(1, result.get().getErrors().size());
-        assertEquals(0, context.getErrors().size());
+        assertEquals(1, context.getErrors().size());
     }
 
     @Test
@@ -199,7 +202,7 @@ class NestedValidationTest {
         schema("{\"type\":\"string\"}").walk(context, TextNode.valueOf("x"), true);
         assertEquals(1, result.get().getErrors().size());
         assertEquals("minLength", result.get().getErrors().get(0).getKeyword());
-        assertEquals(1, context.getErrors().size());
+        assertEquals(2, context.getErrors().size());
         assertSame(existing, context.getErrors().get(0));
     }
 
@@ -214,6 +217,153 @@ class NestedValidationTest {
         });
         context.addError(Error.builder().keyword("earlier").message("earlier").build());
         schema("{\"type\":\"string\"}").walk(context, TextNode.valueOf("x"), true);
-        assertEquals(1, context.getErrors().size());
+        assertEquals(2, context.getErrors().size());
+    }
+
+    private static Schema customSchema(String source, Consumer<ExecutionContext> check, Schema walkTarget) {
+        AbstractKeyword keyword = new AbstractKeyword("custom") {
+            public KeywordValidator newValidator(SchemaLocation location, JsonNode value,
+                    Schema parent, SchemaContext schemaContext) {
+                return new AbstractKeywordValidator(this, value, location) {
+                    @Override
+                    public void validate(ExecutionContext context, JsonNode node, JsonNode root, NodePath path) {
+                        check.accept(context);
+                    }
+
+                    @Override
+                    public void walk(ExecutionContext context, JsonNode node, JsonNode root, NodePath path,
+                            boolean shouldValidate) {
+                        walkTarget.walk(context, node, shouldValidate);
+                    }
+                };
+            }
+        };
+        return SchemaRegistry.withDialect(Dialect.builder("urn:test:custom", Dialects.getDraft202012())
+                .keyword(keyword).build()).getSchema(source);
+    }
+
+    @Test
+    void keywordDelegatingWalkContributesErrors() {
+        Schema outer = customSchema("{\"custom\":true}", null, schema("{\"type\":\"integer\"}"));
+        Result result = outer.walk(new ExecutionContext(), TextNode.valueOf("x"), true);
+        assertEquals(1, result.getErrors().size());
+        assertEquals("type", result.getErrors().get(0).getKeyword());
+    }
+
+    @Test
+    void predicateWalkReturnsItsVerdictEvenInFailFastValidation() {
+        Schema integer = schema("{\"type\":\"integer\"}");
+        JsonNode input = TextNode.valueOf("x");
+        Schema outer = customSchema("{\"custom\":true}", context -> {
+            if (integer.walk(context, input, OutputFormat.BOOLEAN, true, (ExecutionContextCustomizer) null)) {
+                context.addError(Error.builder().keyword("custom").message("unexpected integer").build());
+            }
+        }, null);
+        assertTrue(outer.validate(input).isEmpty());
+        assertTrue(outer.validate(input, OutputFormat.BOOLEAN));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void predicateAnnotationsDoNotEvaluateCallerProperties(boolean walk) throws Exception {
+        Schema probe = schema("{\"properties\":{\"a\":{}},\"required\":[\"z\"]}");
+        JsonNode input = JsonMapperFactory.getInstance().readTree("{\"a\":1}");
+        for (OutputFormat<?> format : Arrays.asList(OutputFormat.BOOLEAN, OutputFormat.FLAG)) {
+            Schema outer = customSchema("{\"custom\":true,\"unevaluatedProperties\":false}", context -> {
+                Annotations original = context.getAnnotations();
+                if (walk) {
+                    probe.walk(context, input, format, true, (ExecutionContextCustomizer) null);
+                } else {
+                    probe.validate(context, input, format);
+                }
+                assertSame(original, context.getAnnotations());
+            }, null);
+            List<Error> errors = outer.validate(input);
+            assertEquals(1, errors.size());
+            assertEquals("unevaluatedProperties", errors.get(0).getKeyword());
+        }
+    }
+
+    @Test
+    void nestedValidationUsesItsOwnResultAndFailFastPolicy() {
+        Schema inner = schema("{\"minLength\":3,\"pattern\":\"^a\"}");
+        ExecutionContext context = onType(event -> {
+            ExecutionContext active = event.getExecutionContext();
+            assertTrue(inner.validate(active, TextNode.valueOf("abc"), OutputFormat.DEFAULT).isEmpty());
+            List<Error> nested = inner.validate(active, TextNode.valueOf("x"), OutputFormat.DEFAULT,
+                    c -> c.executionConfig(config -> config.failFast(true)));
+            assertEquals(1, nested.size());
+            assertFalse(active.isFailFast());
+            for (Error error : nested) {
+                active.addError(error);
+            }
+        });
+        context.addError(Error.builder().keyword("earlier").message("earlier").build());
+        schema("{\"type\":\"string\"}").walk(context, TextNode.valueOf("x"), true);
+        assertEquals(3, context.getErrors().size());
+    }
+
+    @Test
+    void nestedWalkRestoresCallerListeners() {
+        Schema inner = schema("{}");
+        List<String> calls = new ArrayList<>();
+        ExecutionContext context = onType(event -> {
+            calls.add("type");
+            inner.walk(event.getExecutionContext(), event.getInstanceNode(), true,
+                    c -> c.setWalkConfig(null));
+        });
+        schema("{\"allOf\":[{\"type\":\"string\"},{\"type\":\"string\"}]}")
+                .walk(context, TextNode.valueOf("x"), true);
+        assertEquals(Arrays.asList("type", "type"), calls);
+    }
+
+    @Test
+    void delegatedDefaultStopsFailFastCaller() {
+        Schema inner = schema("{\"type\":\"integer\"}");
+        Schema outer = customSchema("{\"custom\":true}", context -> {
+            inner.validate(context, TextNode.valueOf("x"), OutputFormat.DEFAULT);
+            throw new AssertionError("fail-fast caller continued");
+        }, null);
+        assertFalse(outer.validate(TextNode.valueOf("x"), OutputFormat.BOOLEAN));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"properties", "items", "prefixItems", "legacy"})
+    void listenerCanClearErrorsBelowPropertyOrItem(String keyword) throws Exception {
+        boolean property = "properties".equals(keyword);
+        boolean legacy = "legacy".equals(keyword);
+        String child = "{\"minLength\":3}";
+        String rule = property ? "\"properties\":{\"a\":" + child + "}"
+                : legacy ? "\"items\":[" + child + "]"
+                : "prefixItems".equals(keyword) ? "\"prefixItems\":[" + child + "]" : "\"items\":" + child;
+        Schema outer = SchemaRegistry.withDefaultDialect(legacy ? SpecificationVersion.DRAFT_7
+                : SpecificationVersion.DRAFT_2020_12).getSchema("{\"type\":\"number\"," + rule + "}");
+        JsonNode input = JsonMapperFactory.getInstance().readTree(property ? "{\"a\":\"x\"}" : "[\"x\"]");
+        ExecutionContext context = clearingListener();
+        assertTrue(outer.walk(context, input, true).getErrors().isEmpty());
+    }
+
+    private static ExecutionContext clearingListener() {
+        ExecutionContext context = new ExecutionContext();
+        context.walkConfig(config -> config.keywordWalkHandler(KeywordWalkHandler.builder()
+                .keywordWalkListener("minLength", new WalkListener() {
+                    public WalkFlow onWalkStart(WalkEvent event) { return WalkFlow.CONTINUE; }
+                    public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                        context.setErrors(new ArrayList<>());
+                    }
+                }).build()));
+        return context;
+    }
+
+    @Test
+    void limitedWalkRejectsReplacementByFinalListenerAndRestoresOriginalList() {
+        ExecutionContext context = clearingListener();
+        context.executionConfig(config -> config.maxEvaluationSteps(10));
+        List<Error> original = context.getErrors();
+        Schema outer = schema("{\"minLength\":3}");
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> outer.walk(context, TextNode.valueOf("x"), true));
+        assertTrue(failure.getMessage().contains("listener"));
+        assertSame(original, context.getErrors());
     }
 }

@@ -165,7 +165,7 @@ public class ItemsValidator extends BaseKeywordValidator {
             rootNode,
             instanceLocation,
             walkSchema,
-            this, executionContext.getErrors().subList(currentErrors, executionContext.getErrors().size())
+            this, executionContext.getErrorsSince(currentErrors)
         );
         //@formatter:on
     }

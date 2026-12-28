@@ -67,19 +67,10 @@ public class IfValidator extends BaseKeywordValidator {
     public void validate(ExecutionContext executionContext, JsonNode node, JsonNode rootNode, NodePath instanceLocation) {
         boolean ifConditionPassed = false;
 
-        // Save flag as nested schema evaluation shouldn't trigger fail fast
-        boolean failFast = executionContext.isFailFast();
-        List<Error> existingErrors = executionContext.getErrors();
         List<Error> test = new ArrayList<>();
-        executionContext.setErrors(test);
-        try {
-            executionContext.setFailFast(false);
+        try (FailFastScope ignored = new FailFastScope(executionContext, test)) {
             this.ifSchema.validate(executionContext, node, rootNode, instanceLocation);
             ifConditionPassed = test.isEmpty();
-        } finally {
-            // Restore flag
-            executionContext.setErrors(existingErrors);
-            executionContext.setFailFast(failFast);
         }
 
         if (ifConditionPassed && this.thenSchema != null) {
@@ -126,19 +117,10 @@ public class IfValidator extends BaseKeywordValidator {
         boolean checkCondition = node != null && shouldValidateSchema;
         boolean ifConditionPassed = false;
 
-        // Save flag as nested schema evaluation shouldn't trigger fail fast
-        boolean failFast = executionContext.isFailFast();
-        List<Error> existingErrors = executionContext.getErrors();
         List<Error> test = new ArrayList<>();
-        executionContext.setErrors(test);
-        try {
-            executionContext.setFailFast(false);
+        try (FailFastScope ignored = new FailFastScope(executionContext, test)) {
             this.ifSchema.walk(executionContext, node, rootNode, instanceLocation, shouldValidateSchema);
             ifConditionPassed = test.isEmpty();
-        } finally {
-            // Restore flag
-            executionContext.setErrors(existingErrors);
-            executionContext.setFailFast(failFast);
         }
         if (!checkCondition) {
             if (this.thenSchema != null) {
