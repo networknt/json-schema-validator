@@ -43,8 +43,9 @@ final class IdnaMapping {
                 mapped.appendCodePoint(cp >= 'A' && cp <= 'Z' ? cp + ('a' - 'A') : cp);
                 count++;
             } else {
+                // Removing an ignored character must not join two unpaired surrogates.
+                if (cp >= Character.MIN_SURROGATE && cp <= Character.MAX_SURROGATE) return null;
                 String replacement = Table.RANGES.floorEntry(cp).getValue();
-                if (replacement == null) return null;
                 if (Table.UNCHANGED.equals(replacement)) {
                     mapped.appendCodePoint(cp);
                     count++;
@@ -84,8 +85,10 @@ final class IdnaMapping {
 
         private static String decode(String action) {
             switch (action) {
+                // Unicode 16 also marks unassigned characters disallowed. Let RFC5892
+                // check them using the running JDK, just as it does for decoded A-labels.
+                case "!":
                 case "=": return UNCHANGED;
-                case "!": return null;
                 case "-": return "";
                 default:
                     StringBuilder replacement = new StringBuilder();

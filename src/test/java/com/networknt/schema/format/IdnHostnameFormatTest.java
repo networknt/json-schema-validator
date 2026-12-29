@@ -15,7 +15,9 @@
  */
 package com.networknt.schema.format;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -34,9 +36,31 @@ class IdnHostnameFormatTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"\u200B", "a.\u200B.b", "a\u200Db", "a\u200Cb", "a\uFE52b", "xn--u-ccb.com",
-            "a\uD800b", "Ａ＿Ｂ", "a\uFF0E"})
+            "a\uD800b", "\uD840\u200B\uDC00", "Ａ＿Ｂ", "a\uFF0E"})
     void rejectsInvalidMappedNamesAndInvalidDecodedLabels(String name) {
         assertFalse(format.matches(null, name));
+    }
+
+    @Test
+    void delegatesLettersNewerThanTheMappingTableToTheJdk() {
+        // Telugu archaic shrii was unassigned in Unicode 16 and added in Unicode 17.
+        String name = "\u0C5C.example";
+        assertEquals(Character.isLetter('\u0C5C'), format.matches(null, "xn--0qc.example"));
+        assertEquals(format.matches(null, "xn--0qc.example"), format.matches(null, name));
+        assertEquals(name, IdnaMapping.map(name));
+    }
+
+    @Test
+    void boundsMappedCodePointsBeforeNormalization() {
+        String label = new String(new char[50]).replace("\0", "e\u0301");
+        String name = String.join(".", label, label, label, label);
+        assertEquals(403, name.length());
+        assertTrue(format.matches(null, name));
+
+        // Each ligature maps to three ASCII letters. Test the mapping limit independently of DNS limits.
+        String atLimit = new String(new char[337]).replace('\0', 'ﬃ') + "a";
+        assertEquals(1012, IdnaMapping.map(atLimit).length());
+        assertNull(IdnaMapping.map(atLimit + "b"));
     }
 
     @Test
