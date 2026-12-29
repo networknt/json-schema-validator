@@ -44,6 +44,8 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- `$ref` now resolves numeric anchors such as Draft 4 `id: "#123"` and JSON Pointers with percent-encoded digits or tildes. Both `$ref` and `Schema.getRefSchemaNode` preserve literal `+` characters even alongside percent escapes.
+- A `$ref` whose JSON Pointer contains a number with a leading zero (`#/properties/01`), a number too large for an `int`, or an empty token after a number now resolves to that key instead of another one. Array indexes with leading zeros (such as `#/allOf/01`) no longer resolve, as required by RFC 6901.
 - `idn-hostname` now applies nontransitional UTS #46 mapping (Unicode 16.0) and NFC normalization before IDNA2008 checks. This accepts names such as `EXAMPLE.com` and `Bücher.example`. `hostname` and `idn-email` are unchanged. [#1526](https://github.com/networknt/json-schema-validator/issues/1526)
 - Walks now copy each property and array default before inserting it. Applying nested defaults to properties that share a `$ref` or editing a walked document no longer changes the schema or other default values. [#1509](https://github.com/networknt/json-schema-validator/pull/1509)
 - With `typeLoose` enabled, the built-in `multipleOf` validator now checks numeric strings with exponents outside the `BigDecimal` range exactly instead of throwing `NumberFormatException`. Subclasses retain the previous exception behavior. [#1517](https://github.com/networknt/json-schema-validator/issues/1517)
