@@ -48,20 +48,25 @@ public class NonValidationKeyword extends AbstractKeyword {
                     SchemaLocation location = schemaLocation.append(property.getKey());
                     Schema schema = schemaContext.newSchema(location,
                             property.getValue(), parentSchema);
-                    schemaContext.getSchemaReferences().put(definitionCacheKey(location), schema);
+                    cacheDefinition(schemaContext, location, schema);
                 }
             }
         }
 
-        private static String definitionCacheKey(SchemaLocation location) {
+        private static void cacheDefinition(SchemaContext context, SchemaLocation location, Schema schema) {
             // RefValidator looks up raw URI references. Only the pointer contains decoded
             // property names, so leave any existing escapes in the base IRI intact.
             String key = location.toString();
             int fragmentStart = key.indexOf('#') + 1;
-            if (key.indexOf('%', fragmentStart) < 0) {
-                return key;
+            // NodePath renders control characters as backslash escapes. A literal
+            // backslash can look identical, so let RefValidator cache the actual ref on first use.
+            if (key.indexOf('\\', fragmentStart) >= 0) {
+                return;
             }
-            return key.substring(0, fragmentStart) + key.substring(fragmentStart).replace("%", "%25");
+            if (key.indexOf('%', fragmentStart) >= 0) {
+                key = key.substring(0, fragmentStart) + key.substring(fragmentStart).replace("%", "%25");
+            }
+            context.getSchemaReferences().put(key, schema);
         }
 
         @Override
