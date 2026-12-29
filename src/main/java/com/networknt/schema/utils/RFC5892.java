@@ -166,7 +166,8 @@ public class RFC5892 {
     private static String LABEL_SEPARATOR_REGEX = "[\\.\\u3002\\uff0e\\uff61]";
 
     /**
-     * Validates an internationalized host name (the {@code idn-hostname} format). A name is valid when:
+     * Applies IDNA2008 checks to a host name. Callers are responsible for any input mapping
+     * (such as UTS #46 for {@code idn-hostname}) and NFC normalization. A name is valid when:
      * <ul>
      * <li>every label is a valid U-label or A-label;</li>
      * <li>the name is at most 253 characters in A-label form;</li>
@@ -176,18 +177,18 @@ public class RFC5892 {
      * {@code a..b} or {@code example.}, makes the name invalid.</li>
      * </ul>
      *
-     * @param value the host name
-     * @return whether the name is a valid {@code idn-hostname}
+     * @param value the host name after mapping and NFC normalization
+     * @return whether the name passes the IDNA2008 checks
      */
     public static boolean isValid(String value) {
         return validate(value, null);
     }
 
     /**
-     * Validates a host name using the same rules as {@link #isValid(String)}
+     * Applies the same IDNA2008 checks as {@link #isValid(String)}
      * and returns its ASCII spelling for downstream domain checks.
      *
-     * @param value the host name
+     * @param value the host name after mapping and NFC normalization
      * @return the ASCII name, or null for an invalid name
      */
     public static String toAscii(String value) {
