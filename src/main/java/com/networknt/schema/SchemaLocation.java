@@ -19,6 +19,7 @@ import java.io.UnsupportedEncodingException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 import com.networknt.schema.path.NodePath;
 import com.networknt.schema.path.PathType;
@@ -209,6 +210,9 @@ public class SchemaLocation {
      * The fragment can be a JSON pointer to the document or an anchor.
      */
     public static class Fragment {
+        /** An array index as in RFC 6901, short enough to fit an int */
+        private static final Pattern INDEX = Pattern.compile("0|[1-9][0-9]{0,8}");
+
         /**
          * Parses a string representing a fragment.
          * 
@@ -232,28 +236,13 @@ public class SchemaLocation {
                 fragment = ANCHOR;
             }
 
-            int index = -1;
             for (int fragmentPartIndex = 0; fragmentPartIndex < fragmentParts.length; fragmentPartIndex++) {
                 if (fragmentPartIndex == 0 && jsonPointer) {
                     continue;
                 }
                 String fragmentPart = fragmentParts[fragmentPartIndex];
-                for (int x = 0; x < fragmentPart.length(); x++) {
-                    char ch = fragmentPart.charAt(x);
-                    if (ch >= '0' && ch <= '9') {
-                        if (x == 0) {
-                            index = 0;
-                        } else {
-                            index = index * 10;
-                        }
-                        index += (ch - '0');
-                    } else {
-                        index = -1; // Not an index
-                        break;
-                    }
-                }
-                if (index != -1) {
-                    fragment = fragment.append(index);
+                if (INDEX.matcher(fragmentPart).matches()) {
+                    fragment = fragment.append(Integer.parseInt(fragmentPart));
                 } else {
                     String fragmentPartString = fragmentPart;
                     if (PathType.JSON_POINTER.equals(fragment.getPathType())) {

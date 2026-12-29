@@ -317,4 +317,18 @@ class SchemaLocationTest {
         assertEquals("$.properties['']", location.toString(PathType.JSON_PATH));
     }
 
+    @Test
+    void ofKeepsNumberLikeAndEmptyTokens() {
+        for (String location : List.of("#/properties/01", "#/properties/00", "#/$defs/20240101000", "#/$defs/1/")) {
+            assertEquals(location, SchemaLocation.of(location).toString());
+        }
+    }
+
+    @Test
+    void refToPropertyWithLeadingZero() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{\"properties\":{\"01\":{\"type\":\"string\"}},\"items\":{\"$ref\":\"#/properties/01\"}}");
+        assertEquals(1, schema.validate("[1]", InputFormat.JSON).size());
+    }
+
 }
