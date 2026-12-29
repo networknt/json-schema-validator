@@ -48,9 +48,20 @@ public class NonValidationKeyword extends AbstractKeyword {
                     SchemaLocation location = schemaLocation.append(property.getKey());
                     Schema schema = schemaContext.newSchema(location,
                             property.getValue(), parentSchema);
-                    schemaContext.getSchemaReferences().put(location.toString(), schema);
+                    schemaContext.getSchemaReferences().put(definitionCacheKey(location), schema);
                 }
             }
+        }
+
+        private static String definitionCacheKey(SchemaLocation location) {
+            // RefValidator looks up raw URI references. Only the pointer contains decoded
+            // property names, so leave any existing escapes in the base IRI intact.
+            String key = location.toString();
+            int fragmentStart = key.indexOf('#') + 1;
+            if (key.indexOf('%', fragmentStart) < 0) {
+                return key;
+            }
+            return key.substring(0, fragmentStart) + key.substring(fragmentStart).replace("%", "%25");
         }
 
         @Override

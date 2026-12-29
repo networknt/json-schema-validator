@@ -22,6 +22,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.networknt.schema.path.NodePath;
@@ -384,5 +385,42 @@ class SchemaLocationTest {
                 .getSchema("{\"$defs\":{\"bad%\":false},\"$ref\":\"#/$defs/bad%25\"}");
         assertEquals(1, schema.validate("1", InputFormat.JSON).size());
         assertEquals(schema.getSchemaNode().at("/$defs/bad%"), schema.getRefSchemaNode("#/$defs/bad%25"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "DRAFT_2020_12, $defs, false", "DRAFT_2020_12, $defs, true",
+            "DRAFT_7, definitions, false", "DRAFT_7, definitions, true" })
+    void distinguishPercentEncodedDefinitionNames(SpecificationVersion version, String keyword, boolean reverse) {
+        String space = "\"a b\":{\"type\":\"string\"}";
+        String percent = "\"a%20b\":{\"type\":\"integer\"}";
+        String definitions = reverse ? percent + "," + space : space + "," + percent;
+        Schema schema = SchemaRegistry.withDefaultDialect(version).getSchema("{\"" + keyword + "\":{" + definitions
+                + "},\"properties\":{\"space\":{\"$ref\":\"#/" + keyword + "/a%20b\"},"
+                + "\"percent\":{\"$ref\":\"#/" + keyword + "/a%2520b\"}}}");
+
+        assertTrue(schema.validate("{\"space\":\"ok\",\"percent\":42}", InputFormat.JSON).isEmpty());
+        assertEquals(1, schema.validate("{\"space\":42}", InputFormat.JSON).size());
+        assertEquals(1, schema.validate("{\"percent\":\"wrong\"}", InputFormat.JSON).size());
+    }
+
+    @Test
+    void literalPercentInDefinitionDoesNotMaskMalformedRef() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{\"$defs\":{\"100%\":true},\"$ref\":\"#/$defs/100%\"}");
+        InvalidSchemaRefException exception = assertThrows(InvalidSchemaRefException.class,
+                () -> schema.validate("1", InputFormat.JSON));
+        assertTrue(exception.getMessage().contains("#/$defs/100%"));
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+    }
+
+    @Test
+    void definitionCacheEscapesOnlyThePointer() {
+        String id = "https://example.com/a%20b";
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{\"$id\":\"" + id + "\",\"$defs\":{\"outer%\":{\"$defs\":{\"inner%\":true}}}}");
+        schema.initializeValidators();
+        Schema nested = schema.getSchemaContext().getSchemaReferences().get(id + "#/$defs/outer%25/$defs/inner%25");
+        assertNotNull(nested);
+        assertEquals(id + "#/$defs/outer%/$defs/inner%", nested.getSchemaLocation().toString());
     }
 }
