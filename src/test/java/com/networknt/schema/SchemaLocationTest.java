@@ -20,6 +20,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.networknt.schema.path.NodePath;
 import com.networknt.schema.path.PathType;
@@ -375,5 +377,35 @@ class SchemaLocationTest {
         Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
                 .getSchema("{\"allOf\":[true,true],\"$ref\":\"#/allOf/01\"}");
         assertThrows(InvalidSchemaRefException.class, () -> schema.validate("1", InputFormat.JSON));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "#/$defs/bad%", "#/$defs/bad%2", "#/$defs/bad%GG" })
+    void malformedPercentEscapeInRef(String ref) {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{\"$defs\":{},\"$ref\":\"" + ref + "\"}");
+        InvalidSchemaRefException exception = assertThrows(InvalidSchemaRefException.class,
+                () -> schema.validate("1", InputFormat.JSON));
+        assertTrue(exception.getMessage().contains(ref));
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "#/$defs/bad%", "#/$defs/bad%2", "#/$defs/bad%GG" })
+    void malformedPercentEscapeInRefSchemaNode(String ref) {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{\"$defs\":{}}");
+        InvalidSchemaRefException exception = assertThrows(InvalidSchemaRefException.class,
+                () -> schema.getRefSchemaNode(ref));
+        assertTrue(exception.getMessage().contains(ref));
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+    }
+
+    @Test
+    void encodedPercentResolvesLiteralPercent() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{\"$defs\":{\"bad%\":false},\"$ref\":\"#/$defs/bad%25\"}");
+        assertEquals(1, schema.validate("1", InputFormat.JSON).size());
+        assertEquals(schema.getSchemaNode().at("/$defs/bad%"), schema.getRefSchemaNode("#/$defs/bad%25"));
     }
 }
