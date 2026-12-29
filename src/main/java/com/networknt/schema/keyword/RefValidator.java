@@ -168,7 +168,15 @@ public class RefValidator extends BaseKeywordValidator {
         Schema result = schemaContext.getSchemaReferences().get(schemaReference);
         if (result == null) {
             // This should be processing json pointer fragments only
-            NodePath fragment = SchemaLocation.Fragment.of(refValue);
+            NodePath fragment;
+            try {
+                fragment = SchemaLocation.Fragment.of(refValue);
+            } catch (IllegalArgumentException e) {
+                Error error = Error.builder().keyword(KeywordType.REF.getValue()).messageKey("internal.unresolvedRef")
+                        .message("Reference {0} cannot be resolved").schemaLocation(parent.getSchemaLocation())
+                        .arguments(refValueOriginal).build();
+                throw new InvalidSchemaRefException(error, e);
+            }
             synchronized (schemaContext.getSchemaRegistry()) { // acquire lock on shared factory object to prevent deadlock
                 result = schemaContext.getSchemaReferences().get(schemaReference);
                 if (result == null) {
