@@ -354,16 +354,12 @@
             },
             {
                 "description": "fullwidth digits are mapped to ASCII digits",
-                "disabled": true,
-                "reason": "UTS 46 mapping is not implemented",
                 "comment": "IdnaMappingTable.txt maps U+FF11 to 0031, so this label maps to 123",
                 "data": "\uff11\uff12\uff13",
                 "valid": true
             },
             {
                 "description": "a zero width space is ignored by the mapping",
-                "disabled": true,
-                "reason": "UTS 46 mapping is not implemented",
                 "comment": "IdnaMappingTable.txt lists U+200B as ignored, so this label maps to ab",
                 "data": "a\u200bb",
                 "valid": true
@@ -388,24 +384,18 @@
             },
             {
                 "description": "a non-NFC U-label is valid after UTS 46 normalisation",
-                "disabled": true,
-                "reason": "UTS 46 mapping is not implemented",
                 "comment": "UTS 46 section 4 normalises to NFC before validating, so the decomposed form is accepted",
                 "data": "cafe\u0301.com",
                 "valid": true
             },
             {
                 "description": "a label of 63 fullwidth characters is valid after mapping",
-                "disabled": true,
-                "reason": "UTS 46 mapping is not implemented",
                 "comment": "UTS 46 maps each U+FF41 to an ASCII letter, so this label is 63 octets in its mapped form",
                 "data": "\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41\uff41",
                 "valid": true
             },
             {
                 "description": "an ACE prefix produced by the mapping step is decoded as an A-label",
-                "disabled": true,
-                "reason": "UTS 46 mapping is not implemented",
                 "comment": "UTS 46 maps U+FF58 U+FF4E to \"xn\", so the mapped label is the A-label xn--nxasmq6b",
                 "data": "\uff58\uff4e--nxasmq6b",
                 "valid": true
