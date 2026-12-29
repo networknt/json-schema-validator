@@ -446,4 +446,25 @@ class SchemaLocationTest {
         assertNotNull(nested);
         assertEquals(id + "#/$defs/outer%/$defs/inner%", nested.getSchemaLocation().toString());
     }
+
+    @ParameterizedTest
+    @CsvSource({ "n, %0A", "t, %09", "r, %0D", "b, %08", "f, %0C" })
+    void distinguishControlCharactersFromLiteralBackslashes(String escape, String encoded) {
+        String literal = "\\\\" + escape;
+        String control = "\\" + escape;
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{\"$defs\":{\"" + literal + "\":true,\"" + control + "\":false},"
+                        + "\"properties\":{\"literal\":{\"$ref\":\"#/$defs/" + literal + "\"},"
+                        + "\"encoded\":{\"$ref\":\"#/$defs/%5C" + escape + "\"},"
+                        + "\"control\":{\"$ref\":\"#/$defs/" + encoded + "\"}}}");
+        assertTrue(schema.validate("{\"literal\":1,\"encoded\":1}", InputFormat.JSON).isEmpty());
+        assertEquals(1, schema.validate("{\"control\":1}", InputFormat.JSON).size());
+    }
+
+    @Test
+    void encodedNameDoesNotMatchMissingDecodedDefinition() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{\"$defs\":{\"Pick%3CA%3E\":true},\"$ref\":\"#/$defs/Pick%3CA%3E\"}");
+        assertThrows(InvalidSchemaRefException.class, () -> schema.validate("1", InputFormat.JSON));
+    }
 }
