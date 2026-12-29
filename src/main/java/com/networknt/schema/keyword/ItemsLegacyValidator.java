@@ -89,7 +89,7 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
     public void validate(ExecutionContext executionContext, JsonNode node, JsonNode rootNode, NodePath instanceLocation) {
         
 
-        if (!node.isArray() && !this.schemaContext.getSchemaRegistryConfig().isTypeLoose()) {
+        if (!node.isArray() && !LooseArraySupport.applies(node, this.parentSchema, this.schemaContext, executionContext)) {
             // ignores non-arrays
             return;
         }
@@ -215,8 +215,8 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
     public void walk(ExecutionContext executionContext, JsonNode node, JsonNode rootNode, NodePath instanceLocation, boolean shouldValidateSchema) {
         boolean collectAnnotations = hasUnevaluatedItemsInEvaluationPath(executionContext);
 
-        boolean singleton = shouldValidateSchema && node != null && !node.isArray()
-                && this.schemaContext.getSchemaRegistryConfig().isTypeLoose();
+        boolean singleton = shouldValidateSchema
+                && LooseArraySupport.applies(node, this.parentSchema, this.schemaContext, executionContext);
 
         // Add items annotation
         if (node != null && (node.isArray() || singleton)
