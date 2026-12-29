@@ -10,7 +10,8 @@ public class IdnHostnameFormat implements Format {
     @Override
     public boolean matches(ExecutionContext executionContext, String value) {
         if (null == value) return true;
-        return RFC5892.isValid(value);
+        String mapped = IdnaMapping.map(value);
+        return mapped != null && RFC5892.isValid(mapped);
     }
 
     @Override
