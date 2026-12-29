@@ -1,0 +1,187 @@
+/*
+ * Copyright (c) 2024 the original author or authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.networknt.schema;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+import tools.jackson.databind.JsonNode;
+import com.networknt.schema.annotation.Annotation;
+import com.networknt.schema.serialization.JsonMapperFactory;
+import com.networknt.schema.walk.ApplyDefaultsStrategy;
+import com.networknt.schema.walk.ItemWalkHandler;
+import com.networknt.schema.walk.WalkConfig;
+import com.networknt.schema.walk.WalkEvent;
+import com.networknt.schema.walk.WalkFlow;
+import com.networknt.schema.walk.WalkListener;
+
+class LooseLegacyItemsWalkTest {
+    private static Schema schema(SpecificationVersion version, boolean loose, String text) {
+        return SchemaRegistry.withDefaultDialect(version, builder -> builder.schemaRegistryConfig(
+                SchemaRegistryConfig.builder().typeLoose(loose).build())).getSchema(text);
+    }
+
+    static Stream<SpecificationVersion> drafts() {
+        return Stream.of(SpecificationVersion.DRAFT_4, SpecificationVersion.DRAFT_6,
+                SpecificationVersion.DRAFT_7, SpecificationVersion.DRAFT_2019_09);
+    }
+
+    static Stream<Arguments> invalidSingletons() {
+        return drafts().flatMap(draft -> Stream.of(
+                Arguments.of(draft, "{\"type\":\"array\",\"items\":{\"type\":\"integer\"}}", "\"abc\"", "/items/type"),
+                Arguments.of(draft, "{\"items\":[{\"type\":\"integer\"},{\"type\":\"boolean\"}]}", "\"abc\"", "/items/0/type"),
+                Arguments.of(draft, "{\"type\":\"array\",\"items\":{\"type\":\"integer\"}}", "null", "/items/type"),
+                Arguments.of(draft, "{\"type\":\"array\",\"items\":{\"type\":\"integer\"}}", "{\"a\":1}", "/items/type")));
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidSingletons")
+    void validatingWalkReportsSameItemError(SpecificationVersion draft, String text, String input, String path) {
+        Schema schema = schema(draft, true, text);
+        List<Error> validation = schema.validate(input, InputFormat.JSON);
+        List<Error> walk = schema.walk(input, InputFormat.JSON, true).getErrors();
+        assertEquals(1, validation.size());
+        assertEquals(1, walk.size());
+        Error error = walk.get(0);
+        assertEquals("type", error.getKeyword());
+        assertEquals("/0", error.getInstanceLocation().toString());
+        assertEquals(path, error.getEvaluationPath().toString());
+        assertEquals(validation.get(0).getSchemaLocation(), error.getSchemaLocation());
+        assertEquals(validation.get(0).getInstanceNode(), error.getInstanceNode());
+        assertEquals(1, schema.walk(input, InputFormat.JSON, true,
+                context -> context.executionConfig(config -> config.failFast(true))).getErrors().size());
+        assertTrue(schema.walk(input, InputFormat.JSON, false).getErrors().isEmpty());
+    }
+
+    @ParameterizedTest
+    @MethodSource("drafts")
+    void validSingletonAndRealArraysAndStrictMode(SpecificationVersion draft) {
+        String text = "{\"items\":[{\"type\":\"integer\"},{\"type\":\"boolean\"}]}";
+        Schema loose = schema(draft, true, text);
+        assertTrue(loose.walk("5", InputFormat.JSON, true).getErrors().isEmpty());
+        assertTrue(loose.walk("[5,true]", InputFormat.JSON, true).getErrors().isEmpty());
+        assertTrue(loose.walk("[]", InputFormat.JSON, true).getErrors().isEmpty());
+        assertEquals(1, loose.walk("[5,7]", InputFormat.JSON, true).getErrors().size());
+        assertTrue(schema(draft, false, text).walk("\"abc\"", InputFormat.JSON, true).getErrors().isEmpty());
+    }
+
+    @Test
+    void validatingWalkPassesOriginalNodeToListenerAndKeepsAbsentTupleSlot() {
+        Schema schema = schema(SpecificationVersion.DRAFT_7, true,
+                "{\"items\":[{\"type\":\"integer\"},{\"type\":\"boolean\"}],\"additionalItems\":{\"type\":\"null\"}}");
+        JsonNode node = JsonMapperFactory.getInstance().readTree("5");
+        List<WalkEvent> events = new ArrayList<>();
+        WalkConfig config = WalkConfig.builder().itemWalkHandler(ItemWalkHandler.builder()
+                .itemWalkListener(new WalkListener() {
+                    @Override
+                    public WalkFlow onWalkStart(WalkEvent event) {
+                        events.add(event);
+                        return WalkFlow.CONTINUE;
+                    }
+                    @Override
+                    public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                    }
+                }).build()).build();
+        assertTrue(schema.walk(node, true, context -> context.setWalkConfig(config)).getErrors().isEmpty());
+        assertEquals(3, events.size());
+        assertSame(node, events.get(0).getInstanceNode());
+        assertSame(node, events.get(0).getRootNode());
+        assertEquals("/0", events.get(0).getInstanceLocation().toString());
+        assertNull(events.get(1).getInstanceNode());
+        assertNull(events.get(2).getInstanceNode());
+        events.clear();
+        assertTrue(schema.walk(node, false, context -> context.setWalkConfig(config)).getErrors().isEmpty());
+        assertEquals(3, events.size());
+        assertNull(events.get(0).getInstanceNode());
+        events.clear();
+        assertTrue(schema.walk((JsonNode) null, true, context -> context.setWalkConfig(config)).getErrors().isEmpty());
+        assertNull(events.get(0).getInstanceNode());
+    }
+
+    @Test
+    void arrayDefaultsDoNotReplaceStandaloneNull() {
+        Schema schema = schema(SpecificationVersion.DRAFT_7, true,
+                "{\"items\":{\"type\":\"integer\",\"default\":4}}");
+        WalkConfig config = WalkConfig.builder().applyDefaultsStrategy(new ApplyDefaultsStrategy(false, false, true)).build();
+        JsonNode scalar = JsonMapperFactory.getInstance().readTree("null");
+        assertEquals(1, schema.walk(scalar, true, context -> context.setWalkConfig(config)).getErrors().size());
+        assertTrue(scalar.isNull());
+        JsonNode array = JsonMapperFactory.getInstance().readTree("[null]");
+        assertTrue(schema.walk(array, true, context -> context.setWalkConfig(config)).getErrors().isEmpty());
+        assertEquals(4, array.get(0).intValue());
+    }
+
+    @Test
+    void successfulSingletonCollectsItemsAnnotation() {
+        Schema schema = schema(SpecificationVersion.DRAFT_2019_09, true,
+                "{\"type\":\"array\",\"items\":[{\"type\":\"integer\"},{}]}");
+        Result result = schema.walk("5", InputFormat.JSON, true,
+                context -> context.executionConfig(config -> config.annotationCollectionEnabled(true)
+                        .annotationCollectionFilter(keyword -> true)));
+        assertTrue(result.getErrors().isEmpty());
+        List<Annotation> items = result.getExecutionContext().getAnnotations().asMap().values().stream()
+                .flatMap(List::stream).filter(annotation -> "items".equals(annotation.getKeyword()))
+                .collect(Collectors.toList());
+        assertEquals(1, items.size());
+        assertEquals(Boolean.TRUE, items.get(0).getValue());
+    }
+
+    @Test
+    void emptyTupleUsesAdditionalItemsForSingletonWhenAcceptedByRegistry() {
+        // The registry accepts empty legacy tuple schemas even though the metaschema forbids them.
+        for (String additional : new String[] { "false", "{\"type\":\"integer\"}" }) {
+            Schema schema = schema(SpecificationVersion.DRAFT_7, true,
+                    "{\"items\":[],\"additionalItems\":" + additional + "}");
+            List<Error> validation = schema.validate("\"abc\"", InputFormat.JSON);
+            List<Error> walk = schema.walk("\"abc\"", InputFormat.JSON, true).getErrors();
+            assertEquals(1, validation.size());
+            assertEquals(1, walk.size());
+            assertEquals(validation.get(0).getEvaluationPath(), walk.get(0).getEvaluationPath());
+            assertEquals(validation.get(0).getInstanceLocation(), walk.get(0).getInstanceLocation());
+        }
+        Schema schema = schema(SpecificationVersion.DRAFT_2019_09, true,
+                "{\"items\":[],\"additionalItems\":true}");
+        Result result = schema.walk("5", InputFormat.JSON, true,
+                context -> context.executionConfig(config -> config.annotationCollectionEnabled(true)
+                        .annotationCollectionFilter(keyword -> true)));
+        List<Annotation> annotations = result.getExecutionContext().getAnnotations().asMap().values().stream()
+                .flatMap(List::stream).filter(annotation -> "additionalItems".equals(annotation.getKeyword()))
+                .collect(Collectors.toList());
+        assertEquals(1, annotations.size());
+        assertEquals(Boolean.TRUE, annotations.get(0).getValue());
+    }
+
+    @Test
+    void recursiveSingletonRespectsConfiguredDepthLimit() {
+        Schema schema = schema(SpecificationVersion.DRAFT_7, true,
+                "{\"type\":\"array\",\"items\":{\"$ref\":\"#\"}}");
+        assertThrows(ValidationLimitExceededException.class, () -> schema.walk("5", InputFormat.JSON, true,
+                context -> context.executionConfig(config -> config.maxEvaluationDepth(16))));
+    }
+}

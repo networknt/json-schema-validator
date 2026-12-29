@@ -215,8 +215,12 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
     public void walk(ExecutionContext executionContext, JsonNode node, JsonNode rootNode, NodePath instanceLocation, boolean shouldValidateSchema) {
         boolean collectAnnotations = hasUnevaluatedItemsInEvaluationPath(executionContext);
 
+        boolean singleton = shouldValidateSchema && node != null && !node.isArray()
+                && this.schemaContext.getSchemaRegistryConfig().isTypeLoose();
+
         // Add items annotation
-        if (node != null && node.isArray() && (collectAnnotations || collectAnnotations(executionContext))) {
+        if (node != null && (node.isArray() || singleton)
+                && (collectAnnotations || collectAnnotations(executionContext))) {
             if (this.schema != null) {
                 // Applies to all
                 executionContext.getAnnotations()
@@ -225,7 +229,7 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
                                 .keyword(getKeyword()).value(true).build());
             } else if (this.tupleSchema != null) {
                 // Tuples
-                int items = node.size();
+                int items = singleton ? 1 : node.size();
                 int schemas = this.tupleSchema.size();
                 if (items > schemas) {
                     // More items than schemas so the keyword only applied to the number of schemas
@@ -263,7 +267,7 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
                     walkSchema(executionContext, this.schema, n, rootNode, instanceLocation.append(i), shouldValidateSchema, KeywordType.ITEMS_LEGACY.getValue());
                 }
             } else {
-                walkSchema(executionContext, this.schema, null, rootNode, instanceLocation.append(0), shouldValidateSchema, KeywordType.ITEMS_LEGACY.getValue());
+                walkSchema(executionContext, this.schema, singleton ? node : null, rootNode, instanceLocation.append(0), shouldValidateSchema, KeywordType.ITEMS_LEGACY.getValue());
             }
         }
         else if (this.tupleSchema != null) {
@@ -293,17 +297,17 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
                 } else {
                     executionContext.evaluationPathAddLast(i);
                     try {
-                        walkSchema(executionContext, this.tupleSchema.get(i), null, rootNode,
+                        walkSchema(executionContext, this.tupleSchema.get(i), singleton && i == 0 ? node : null, rootNode,
                                 instanceLocation.append(i), shouldValidateSchema, KeywordType.ITEMS_LEGACY.getValue());
                     } finally {
                         executionContext.evaluationPathRemoveLast();
                     }
                 }
             }
+            boolean hasAdditionalItem = false;
             if (this.additionalSchema != null) {
-                boolean hasAdditionalItem = false;
-
-                int additionalItems = Math.max(1, (node != null ? node.size() : 0) - prefixItems);
+                int size = singleton ? 1 : node != null ? node.size() : 0;
+                int additionalItems = Math.max(1, size - prefixItems);
                 for (int x = 0; x < additionalItems; x++) {
                     int i = x + prefixItems;
                     // walk additional item schema
@@ -326,21 +330,28 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
                             hasAdditionalItem = true;
                         }
                     } else {
-                        walkSchema(executionContext, this.additionalSchema, null, rootNode, instanceLocation.append(i),
+                        JsonNode n = singleton && i == 0 ? node : null;
+                        walkSchema(executionContext, this.additionalSchema, n, rootNode, instanceLocation.append(i),
                                 shouldValidateSchema, PROPERTY_ADDITIONAL_ITEMS);
+                        if (n != null) {
+                            hasAdditionalItem = true;
+                        }
                     }
                 }
 
-                if (hasAdditionalItem) {
-                    if (collectAnnotations || collectAnnotations(executionContext, "additionalItems")) {
-                        executionContext.evaluationPathAddLast("additionalItems");
-                        executionContext.getAnnotations()
-                                .put(Annotation.builder().instanceLocation(instanceLocation)
-                                        .evaluationPath(executionContext.getEvaluationPath())
-                                        .schemaLocation(this.additionalItemsSchemaLocation)
-                                        .keyword("additionalItems").value(true).build());
-                        executionContext.evaluationPathRemoveLast();
-                    }
+            } else if (singleton && prefixItems == 0) {
+                // No tuple schema covers the singleton.
+                hasAdditionalItem = doValidate(executionContext, 0, node, rootNode, instanceLocation);
+            }
+            if (hasAdditionalItem) {
+                if (collectAnnotations || collectAnnotations(executionContext, "additionalItems")) {
+                    executionContext.evaluationPathAddLast("additionalItems");
+                    executionContext.getAnnotations()
+                            .put(Annotation.builder().instanceLocation(instanceLocation)
+                                    .evaluationPath(executionContext.getEvaluationPath())
+                                    .schemaLocation(this.additionalItemsSchemaLocation)
+                                    .keyword("additionalItems").value(true).build());
+                    executionContext.evaluationPathRemoveLast();
                 }
             }
         }

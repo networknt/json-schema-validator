@@ -12,6 +12,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- With loose typing enabled, legacy `items` now evaluates scalar instances during validating walks using the same singleton-array treatment as regular validation. [#1502](https://github.com/networknt/json-schema-validator/issues/1502)
 - `idn-hostname` now applies nontransitional UTS #46 mapping (Unicode 16.0) and NFC normalization before IDNA2008 checks. This accepts names such as `EXAMPLE.com` and `Bücher.example`. `hostname` and `idn-email` are unchanged. [#1526](https://github.com/networknt/json-schema-validator/issues/1526)
 - Walking with property or array defaults now inserts a copy of the `default` value. Changing an object or array in the walked document no longer changes the schema or the defaults applied to later documents.
 - With `typeLoose` enabled, the built-in `multipleOf` validator now checks numeric strings with exponents outside the `BigDecimal` range exactly instead of throwing `NumberFormatException`. Subclasses retain the previous exception behavior. [#1517](https://github.com/networknt/json-schema-validator/issues/1517)
