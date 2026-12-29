@@ -20,8 +20,6 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.io.UnsupportedEncodingException;
-import java.net.URLDecoder;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -320,13 +318,7 @@ public class Schema implements Validator {
         }
 
         if (jsonPointer.startsWith("/")) {
-            try {
-                jsonPointer = URLDecoder.decode(jsonPointer, "utf-8");
-            } catch (UnsupportedEncodingException e) {
-                // ignored
-            }
-
-            node = node.at(jsonPointer);
+            node = node.at(SchemaLocation.Fragment.percentDecode(jsonPointer));
             if (node.isMissingNode()) {
                 node = handleNullNode(ref, schema);
             }

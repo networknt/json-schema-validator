@@ -331,4 +331,49 @@ class SchemaLocationTest {
         assertEquals(1, schema.validate("[1]", InputFormat.JSON).size());
     }
 
+    @Test
+    void refToNumericAnchor() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_4)
+                .getSchema("{\"definitions\":{\"target\":{\"id\":\"#123\",\"type\":\"string\"}},\"$ref\":\"#123\"}");
+        assertTrue(schema.validate("\"valid\"", InputFormat.JSON).isEmpty());
+        assertEquals(1, schema.validate("1", InputFormat.JSON).size());
+        assertEquals("#123", SchemaLocation.of("#123").toString());
+    }
+
+    @Test
+    void getRefSchemaNodePreservesLiteralPlus() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{\"$defs\":{\"a+b\":true,\"a+b c\":false}}");
+        assertEquals(schema.getSchemaNode().at("/$defs/a+b"), schema.getRefSchemaNode("#/$defs/a+b"));
+        assertEquals(schema.getSchemaNode().at("/$defs/a+b c"), schema.getRefSchemaNode("#/$defs/a+b%20c"));
+    }
+
+    @Test
+    void refToEncodedArrayIndex() {
+        assertResolvesToStringSchema("\"prefixItems\":[true,{\"type\":\"string\"}]", "#/prefixItems/%31");
+    }
+
+    @Test
+    void refToEncodedPointerEscapes() {
+        assertResolvesToStringSchema("\"$defs\":{\"a/b~c\":{\"type\":\"string\"}}", "#/$defs/a%7E1b%7E0c");
+    }
+
+    @Test
+    void refPreservesPlusAlongsidePercentEscape() {
+        assertResolvesToStringSchema("\"$defs\":{\"a+b c\":{\"type\":\"string\"}}", "#/$defs/a+b%20c");
+    }
+
+    private static void assertResolvesToStringSchema(String definitions, String ref) {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{" + definitions + ",\"$ref\":\"" + ref + "\"}");
+        assertTrue(schema.validate("\"valid\"", InputFormat.JSON).isEmpty());
+        assertEquals(1, schema.validate("1", InputFormat.JSON).size());
+    }
+
+    @Test
+    void refRejectsLeadingZeroInArrayIndex() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{\"allOf\":[true,true],\"$ref\":\"#/allOf/01\"}");
+        assertThrows(InvalidSchemaRefException.class, () -> schema.validate("1", InputFormat.JSON));
+    }
 }
