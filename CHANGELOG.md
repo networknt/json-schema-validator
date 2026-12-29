@@ -12,6 +12,8 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- To reference a definition named `Pick%3CA%3E`, use `#/$defs/Pick%253CA%253E` (encode each literal `%` as `%25`). The old reference `#/$defs/Pick%3CA%3E` now selects `Pick<A>` and throws `InvalidSchemaRefException` if that name is absent. [#1531](https://github.com/networknt/json-schema-validator/issues/1531)
+- `$ref` now distinguishes percent escapes from literal text and control characters from backslash sequences in `$defs` and `definitions`. A malformed reference such as `#/$defs/100%` now throws `InvalidSchemaRefException` even when a definition named `100%` exists. [#1531](https://github.com/networknt/json-schema-validator/issues/1531)
 - Malformed percent escapes in JSON Pointer references now raise `InvalidSchemaRefException` during `$ref` validation and `Schema.getRefSchemaNode` lookup. The exception includes the original reference and retains the decoder error as its cause. [#1532](https://github.com/networknt/json-schema-validator/issues/1532)
 - `$ref` now resolves numeric anchors such as Draft 4 `id: "#123"` and JSON Pointers with percent-encoded digits or tildes. Both `$ref` and `Schema.getRefSchemaNode` preserve literal `+` characters even alongside percent escapes.
 - A `$ref` whose JSON Pointer contains a number with a leading zero (`#/properties/01`), a number too large for an `int`, or an empty token after a number now resolves to that key instead of another one. Array indexes with leading zeros (such as `#/allOf/01`) no longer resolve, as required by RFC 6901.
