@@ -318,7 +318,15 @@ public class Schema implements Validator {
         }
 
         if (jsonPointer.startsWith("/")) {
-            node = node.at(SchemaLocation.Fragment.percentDecode(jsonPointer));
+            try {
+                jsonPointer = SchemaLocation.Fragment.percentDecode(jsonPointer);
+            } catch (IllegalArgumentException e) {
+                Error error = Error.builder().keyword(KeywordType.REF.getValue()).messageKey("internal.unresolvedRef")
+                        .message("Reference {0} cannot be resolved").schemaLocation(schema.getSchemaLocation())
+                        .arguments(ref).build();
+                throw new InvalidSchemaRefException(error, e);
+            }
+            node = node.at(jsonPointer);
             if (node.isMissingNode()) {
                 node = handleNullNode(ref, schema);
             }
