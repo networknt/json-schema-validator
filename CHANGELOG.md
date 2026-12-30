@@ -12,6 +12,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- Validating walks now traverse unevaluated property subschemas so nested defaults and child listeners work. Preserve the original instance root and allow child listeners to add properties without interrupting traversal.
 - To reference a definition named `Pick%3CA%3E`, use `#/$defs/Pick%253CA%253E` (encode each literal `%` as `%25`). The old reference `#/$defs/Pick%3CA%3E` now selects `Pick<A>` and throws `InvalidSchemaRefException` if that name is absent. [#1531](https://github.com/networknt/json-schema-validator/issues/1531)
 - `$ref` now distinguishes percent escapes from literal text and control characters from backslash sequences in `$defs` and `definitions`. A malformed reference such as `#/$defs/100%` now throws `InvalidSchemaRefException` even when a definition named `100%` exists. [#1531](https://github.com/networknt/json-schema-validator/issues/1531)
 - Malformed percent escapes in JSON Pointer references now raise `InvalidSchemaRefException` during `$ref` validation and `Schema.getRefSchemaNode` lookup. The exception includes the original reference and retains the decoder error as its cause. [#1532](https://github.com/networknt/json-schema-validator/issues/1532)
