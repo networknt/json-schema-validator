@@ -235,4 +235,36 @@ class JsonPointerReferenceDecodingTest {
         Schema schema = registry.getSchema("{\"id\":\"" + uri + "\"}");
         assertEquals("remote hash", schema.getRefSchemaNode("/definitions/x#y").get("title").asString());
     }
+
+    @ParameterizedTest
+    @CsvSource({
+            "/other/~user, https://e.com/other/~user",
+            "//e.com/other/~user, https://e.com/other/~user",
+            "/other/%FF, https://e.com/other/%FF",
+            "//e.com/other/%FF, https://e.com/other/%FF" })
+    void fragmentlessRelativeDocumentPathsAreNotDecodedAsPointers(String path, String externalUri) {
+        SchemaRegistry registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
+                builder -> builder.resourceLoaders(loaders -> loaders.resources(Collections.singletonMap(
+                        externalUri, "{\"type\":\"integer\"}"))));
+        for (String ref : new String[] { path, path + "#" }) {
+            Schema schema = registry.getSchema("{\"$id\":\"https://e.com/~user\",\"$ref\":\"" + ref + "\","
+                    + "\"$defs\":{\"b\":{\"title\":\"local\"},\"~user\":{\"title\":\"tilde\"},"
+                    + "\"\\uFFFD\":{\"title\":\"replacement\"}}}");
+            assertTrue(schema.validate("1", InputFormat.JSON).isEmpty());
+            assertEquals(1, schema.validate("\"text\"", InputFormat.JSON).size());
+            assertNull(schema.getRefSchemaNode(ref));
+            assertSame(schema.getSchemaNode().at("/$defs/b"), schema.getRefSchemaNode("/$defs/b"));
+            assertSame(schema.getSchemaNode().at("/$defs/~0user"), schema.getRefSchemaNode("/$defs/~0user"));
+            assertThrows(InvalidSchemaRefException.class, () -> schema.getRefSchemaNode("/$defs/~user"));
+            assertThrows(InvalidSchemaRefException.class, () -> schema.getRefSchemaNode("/$defs/%FF"));
+            assertThrows(InvalidSchemaRefException.class, () -> schema.getRefSchemaNode("#/$defs/missing~user"));
+        }
+    }
+
+    @Test
+    void malformedPercentSyntaxIsStillRejectedRatherThanTreatedAsUriPath() {
+        Schema schema = registry().getSchema("{\"$id\":\"https://e.com/a\"}");
+        assertThrows(InvalidSchemaRefException.class, () -> schema.getRefSchemaNode("/other/%GG"));
+        assertThrows(InvalidSchemaRefException.class, () -> schema.getRefSchemaNode("/other/%GG#"));
+    }
 }

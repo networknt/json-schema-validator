@@ -327,11 +327,11 @@ public class Schema implements Validator {
             }
         }
         boolean barePointer = jsonPointer.startsWith("/");
-        if (barePointer && jsonPointer.indexOf('#') >= 0 && !matchesLocalPointer(node, jsonPointer)) {
+        if (barePointer && !matchesLocalPointer(node, jsonPointer)) {
             // A slash-leading URI reference to another document is ambiguous with a
-            // bare pointer containing a literal '#'. Only apply pointer rules if
-            // the entire string identifies a node in this document. Retain the
-            // historical Draft 4 id-based lookup for a missing local node.
+            // bare pointer, with or without a literal '#'. Only apply strict pointer
+            // rules if the string identifies a local node. Retain the historical
+            // Draft 4 id-based lookup for a missing local node.
             return handleNullNode(ref, schema);
         }
         boolean fragment = jsonPointer.startsWith("#");
@@ -363,9 +363,9 @@ public class Schema implements Validator {
             String pointer = URLDecoder.decode(ref.replace("+", "%2B"), StandardCharsets.UTF_8);
             return !node.at(pointer).isMissingNode();
         } catch (IllegalArgumentException e) {
-            // A literal malformed percent escape might name a local key; in that
-            // case let the strict decoder report it rather than treating it as a URI.
-            return !node.at(ref).isMissingNode();
+            // Malformed percent syntax is invalid in either interpretation.
+            // Let the strict decoder report the error, as for explicit fragments.
+            return true;
         }
     }
 
