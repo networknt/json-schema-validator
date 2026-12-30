@@ -329,13 +329,22 @@ public class ExecutionContext {
         private final Schema schema;
         private final JsonNode node;
         private final JsonNode rootNode;
+        private final NodePath instanceLocation;
+        private final NodePath itemLocation;
         private final SingletonFrame parent;
 
-        SingletonFrame(Schema schema, JsonNode node, JsonNode rootNode, SingletonFrame parent) {
+        SingletonFrame(Schema schema, JsonNode node, JsonNode rootNode, NodePath instanceLocation,
+                SingletonFrame parent) {
             this.schema = schema;
             this.node = node;
             this.rootNode = rootNode;
+            this.instanceLocation = instanceLocation;
+            this.itemLocation = instanceLocation.append(0);
             this.parent = parent;
+        }
+
+        boolean containsItem(NodePath location) {
+            return location.startsWith(itemLocation);
         }
     }
 
@@ -347,18 +356,22 @@ public class ExecutionContext {
      * @param schema schema owning the array keyword
      * @param node the original non-array instance
      * @param rootNode the root of the instance being evaluated
+     * @param instanceLocation the original instance location before singleton descent
      * @param action the singleton evaluation
      */
-    public void withSingletonArray(Schema schema, JsonNode node, JsonNode rootNode, Runnable action) {
+    public void withSingletonArray(Schema schema, JsonNode node, JsonNode rootNode, NodePath instanceLocation,
+            Runnable action) {
         for (SingletonFrame frame = singletonFrame; frame != null; frame = frame.parent) {
+            // Jackson can share the same scalar node between distinct instance locations.
             if (frame.node == node && frame.rootNode == rootNode
                     && frame.schema.getSchemaNode() == schema.getSchemaNode()
-                    && frame.schema.getSchemaLocation().equals(schema.getSchemaLocation())) {
+                    && frame.schema.getSchemaLocation().equals(schema.getSchemaLocation())
+                    && (frame.instanceLocation.equals(instanceLocation) || frame.containsItem(instanceLocation))) {
                 return;
             }
         }
         SingletonFrame parent = singletonFrame;
-        singletonFrame = new SingletonFrame(schema, node, rootNode, parent);
+        singletonFrame = new SingletonFrame(schema, node, rootNode, instanceLocation, parent);
         try {
             action.run();
         } finally {
@@ -615,17 +628,18 @@ public class ExecutionContext {
     }
 
     /**
-     * Gets the effective defaults strategy for the current instance root.
+     * Gets the effective defaults strategy for the current instance location.
      * A synthesized singleton must not cause defaults to mutate the original
-     * instance. Independent formatted evaluations reset the singleton frames;
-     * walks of a separate root also keep their configured defaults.
+     * instance. Suppression is limited to its item subtree; independent
+     * formatted evaluations, sibling walks and separate roots retain defaults.
      *
      * @param rootNode the root of the instance being walked
+     * @param instanceLocation the location being walked
      * @return the effective defaults strategy
      */
-    public ApplyDefaultsStrategy getApplyDefaultsStrategy(JsonNode rootNode) {
+    public ApplyDefaultsStrategy getApplyDefaultsStrategy(JsonNode rootNode, NodePath instanceLocation) {
         for (SingletonFrame frame = singletonFrame; frame != null; frame = frame.parent) {
-            if (frame.rootNode == rootNode) {
+            if (frame.rootNode == rootNode && frame.containsItem(instanceLocation)) {
                 return ApplyDefaultsStrategy.EMPTY_APPLY_DEFAULTS_STRATEGY;
             }
         }

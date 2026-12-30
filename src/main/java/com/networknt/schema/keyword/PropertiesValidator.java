@@ -120,7 +120,7 @@ public class PropertiesValidator extends BaseKeywordValidator {
 
     @Override
     public void walk(ExecutionContext executionContext, JsonNode node, JsonNode rootNode, NodePath instanceLocation, boolean shouldValidateSchema) {
-        ApplyDefaultsStrategy defaults = executionContext.getApplyDefaultsStrategy(rootNode);
+        ApplyDefaultsStrategy defaults = executionContext.getApplyDefaultsStrategy(rootNode, instanceLocation);
         if (defaults.shouldApplyPropertyDefaults() && null != node
                 && node.getNodeType() == JsonNodeType.OBJECT) {
             applyPropertyDefaults((ObjectNode) node, executionContext, defaults);

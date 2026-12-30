@@ -98,7 +98,7 @@ public class ItemsValidator extends BaseKeywordValidator {
         if (node instanceof ArrayNode) {
             ArrayNode arrayNode = (ArrayNode) node;
             JsonNode defaultNode = null;
-            if (executionContext.getApplyDefaultsStrategy(rootNode).shouldApplyArrayDefaults()
+            if (executionContext.getApplyDefaultsStrategy(rootNode, instanceLocation).shouldApplyArrayDefaults()
                     && this.schema != null) {
                 defaultNode = getDefaultNode(this.schema, executionContext);
             }
