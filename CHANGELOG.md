@@ -12,6 +12,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- The `date` format now rejects signed or extended year representations such as `+02024-02-29`, even when their numeric year is within 0000-9999, as required by RFC 3339.
 - With loose typing enabled, legacy `items` now evaluates applicable non-array instances (including objects and null) as singleton arrays in validating walks. Walk listeners receive the original value and previously accepted walks may report item errors. Singleton descent stops on recursive re-entry without applying item defaults to the original instance. [#1502](https://github.com/networknt/json-schema-validator/issues/1502)
 - With loose typing enabled, legacy `items`, `minItems` and `maxItems` no longer treat non-array values as singleton arrays if an explicit `type` excludes arrays, a non-array alternative accepts the value, or the value is permitted by `nullable`. Schemas without `type` retain their existing loose behaviour. [#1502](https://github.com/networknt/json-schema-validator/issues/1502)
 - Legacy `additionalItems` now checks boolean schemas during validating walks, reports the correct instance node and annotation evaluation path, and avoids spurious item events driven by object field counts.

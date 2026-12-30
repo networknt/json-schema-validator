@@ -29,10 +29,13 @@ public class DateFormat implements Format {
      * @return the full-date, or null if the value is not a valid full-date
      */
     static LocalDate parse(String value) {
+        // ISO_LOCAL_DATE also accepts signed, extended years. RFC 3339 requires
+        // exactly four year digits; LocalDate.parse checks the remaining grammar and calendar.
+        if (value.length() != 10) {
+            return null;
+        }
         try {
-            LocalDate date = LocalDate.parse(value);
-            int year = date.getYear();
-            return 0 <= year && year <= 9999 ? date : null;
+            return LocalDate.parse(value);
         } catch (DateTimeParseException e) {
             return null;
         }
