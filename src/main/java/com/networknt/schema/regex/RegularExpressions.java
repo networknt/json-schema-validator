@@ -15,6 +15,8 @@
  */
 package com.networknt.schema.regex;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -36,6 +38,25 @@ public class RegularExpressions {
      * @return the replacement
      */
     public static String replaceDollarAnchors(String regex) {
+        return replaceDollarAnchors(regex, false);
+    }
+
+    /**
+     * Replaces $ with \z as {@link #replaceDollarAnchors(String)} does, but can
+     * keep the $ that is in a group with the multiline flag, for instance
+     * {@code (?m:a$)}. In ecmascript that $ also matches before a line terminator,
+     * so \z is not its meaning.
+     * <p>
+     * The flag applies to the groups nested in the group, until one of them turns
+     * it off as in {@code (?-m:a$)}. Only groups that set flags for their own
+     * contents are considered as those are the only ones ecmascript has.
+     *
+     * @param regex                 the regex
+     * @param keepInMultilineGroups true to keep the $ where the multiline flag is
+     *                              on
+     * @return the replacement
+     */
+    public static String replaceDollarAnchors(String regex, boolean keepInMultilineGroups) {
         if (regex.indexOf('$') == -1) {
             return regex;
         }
@@ -48,6 +69,8 @@ public class RegularExpressions {
         StringBuilder result = new StringBuilder();
         boolean inCharacterClass = false;
         boolean inLiteralSection = false; // This isn't supported by ECMA but by Java
+        boolean multiline = false;
+        Deque<Boolean> enclosingGroups = new ArrayDeque<>(); // The multiline flag outside each open group
         for (int i = 0; i < regex.length(); i++) {
             char ch = regex.charAt(i);
             // Literal Section (not supported by ECMA)
@@ -86,8 +109,18 @@ public class RegularExpressions {
                 continue;
             }
 
+            // Group
+            if (keepInMultilineGroups && !inCharacterClass) {
+                if (ch == '(') {
+                    enclosingGroups.push(multiline);
+                    multiline = isMultilineGroup(regex, i, multiline);
+                } else if (ch == ')' && !enclosingGroups.isEmpty()) {
+                    multiline = enclosingGroups.pop();
+                }
+            }
+
             if (ch == '$') {
-                if (inCharacterClass) {
+                if (inCharacterClass || multiline) {
                     result.append(ch);
                 } else {
                     result.append("\\z");
@@ -97,6 +130,38 @@ public class RegularExpressions {
             }
         }
         return result.toString();
+    }
+
+    /**
+     * Determines if the multiline flag is on in the group that starts at the
+     * index. Only a group that sets flags for its own contents, for instance
+     * {@code (?m:a)} or {@code (?i-m:a)}, changes the flag. Any other group has the
+     * flag of the group it is in.
+     *
+     * @param regex     the regex
+     * @param start     the index of the opening parenthesis
+     * @param multiline the flag outside the group
+     * @return true if the flag is on in the group
+     */
+    private static boolean isMultilineGroup(String regex, int start, boolean multiline) {
+        if (start + 1 >= regex.length() || regex.charAt(start + 1) != '?') {
+            return multiline;
+        }
+        boolean result = multiline;
+        boolean on = true;
+        for (int i = start + 2; i < regex.length(); i++) {
+            char ch = regex.charAt(i);
+            if (ch == ':') {
+                return result;
+            } else if (ch == '-') {
+                on = false;
+            } else if (ch == 'm') {
+                result = on;
+            } else if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'))) {
+                break; // Not flags, for instance a lookahead or a named group
+            }
+        }
+        return multiline;
     }
     
     /**

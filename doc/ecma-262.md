@@ -35,7 +35,11 @@ Finally, implementations MUST NOT take regular expressions to be anchored, neith
 
 If strict compliance with the regular expression dialect described in ECMA-262 is required. Then only the `GraalJS` implementation meets that criteria.
 
-The `Joni` implementation is configured to attempt to match the ECMA-262 regular expression dialect. However this dialect isn't directly maintained by its maintainers as it doesn't come from its upstream `Oniguruma`. The current implementation has known issues matching inputs with newlines and not respecting `^` and `$` anchors.
+The `Joni` implementation is configured to attempt to match the ECMA-262 regular expression dialect. However this dialect isn't directly maintained by its maintainers as it doesn't come from its upstream `Oniguruma`. The current implementation has these known limitations:
+
+- In a group with the multiline flag, `^` does not match at the end of the input after a line terminator. For instance `(?m:^$)` does not match `"a\n"`.
+- A lookbehind of variable length, such as `(?<=a+)b`, is rejected.
+- Some groups that are not ECMA-262, such as `(?>a)` and `(?x:a)`, are accepted.
 
 The `JDK` implementation is the default and uses `java.util.regex` with the `find()` method.
 

@@ -49,6 +49,50 @@ public class RegularExpressionsTest {
         assertEquals(input.result, result);
     }
 
+    enum MultilineDollarAnchorInput {
+        MULTILINE("(?m:a$)", "(?m:a$)"),
+        AFTER_MULTILINE("(?m:a$)b$", "(?m:a$)b\\z"),
+        BEFORE_MULTILINE("a$|(?m:b$)", "a\\z|(?m:b$)"),
+        OTHER_FLAG("(?i:a$)", "(?i:a\\z)"),
+        WITH_OTHER_FLAGS("(?im-s:a$)", "(?im-s:a$)"),
+        MULTILINE_OFF("(?-m:a$)", "(?-m:a\\z)"),
+        OTHER_FLAG_ON_MULTILINE_OFF("(?i-m:a$)", "(?i-m:a\\z)"),
+        NESTED_OFF("(?m:a$(?-m:b$)c$)", "(?m:a$(?-m:b\\z)c$)"),
+        NESTED_ON("(?-m:a$(?m:b$)c$)", "(?-m:a\\z(?m:b$)c\\z)"),
+        NESTED_OTHER_FLAG("(?m:a$(?i:b$))", "(?m:a$(?i:b$))"),
+        NESTED_GROUPS("(?m:(a$)(?:b$)(?=c$)(?<!d$)(?<name>e$))", "(?m:(a$)(?:b$)(?=c$)(?<!d$)(?<name>e$))"),
+        GROUPS("(a$)(?:b$)(?=c$)(?<name>d$)", "(a\\z)(?:b\\z)(?=c\\z)(?<name>d\\z)"),
+        PARENTHESIS_IN_CHARACTER_CLASS("(?m:[)]a$)b$", "(?m:[)]a$)b\\z"),
+        ESCAPED_PARENTHESIS("(?m:\\)a$)b$", "(?m:\\)a$)b\\z"),
+        GROUP_IN_CHARACTER_CLASS("[(?m:]a$", "[(?m:]a\\z"),
+        ESCAPED_GROUP("\\(?m:a$", "\\(?m:a\\z"),
+        CHARACTER_CLASS("(?m:[a-Z$])", "(?m:[a-Z$])"),
+        ESCAPED("(?m:\\$)", "(?m:\\$)"),
+        ;
+
+        String regex;
+        String result;
+
+        MultilineDollarAnchorInput(String regex, String result) {
+            this.regex = regex;
+            this.result = result;
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(MultilineDollarAnchorInput.class)
+    void dollarAnchorKeptInMultilineGroups(MultilineDollarAnchorInput input) {
+        String result = RegularExpressions.replaceDollarAnchors(input.regex, true);
+        assertEquals(input.result, result);
+    }
+
+    @ParameterizedTest
+    @EnumSource(DollarAnchorInput.class)
+    void dollarAnchorOutsideMultilineGroups(DollarAnchorInput input) {
+        String result = RegularExpressions.replaceDollarAnchors(input.regex, true);
+        assertEquals(input.result, result);
+    }
+
     private static final Map<String, String> CHARACTER_CLASSES;
     static {
         CHARACTER_CLASSES = new HashMap<>();

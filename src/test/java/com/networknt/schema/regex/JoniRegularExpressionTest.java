@@ -313,6 +313,55 @@ class JoniRegularExpressionTest {
     }
 
     /**
+     * In ECMA-262 the $ in a group with the multiline flag also matches before a
+     * LineTerminator. Carriage return followed by line feed are two of them.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = { "\n", "\r", "\u2028", "\u2029", "\r\n" })
+    void dollarShouldMatchBeforeLineTerminatorInMultilineGroup(String lineTerminator) {
+        String value = "a" + lineTerminator + "b";
+        assertTrue(new JoniRegularExpression("(?m:^a.*$)").matches(value));
+        assertTrue(new JoniRegularExpression("(?m:^a$)").matches(value));
+        assertTrue(new JoniRegularExpression("(?m:^b$)").matches(value));
+        assertTrue(new JoniRegularExpression("(?im-s:^A$)").matches(value));
+        assertTrue(new JoniRegularExpression("(?m:(?:^a$))").matches(value));
+        assertTrue(new JoniRegularExpression("(?m:^$)").matches(lineTerminator));
+        assertFalse(new JoniRegularExpression("(?m:^a.+$)").matches(value));
+        assertFalse(new JoniRegularExpression("(?m:^$)").matches(value.replace("\r\n", "\n")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\n", "\r", "\u2028", "\u2029", "\r\n" })
+    void dollarShouldNotMatchBeforeLineTerminatorOutsideMultilineGroup(String lineTerminator) {
+        String value = "a" + lineTerminator + "b";
+        assertFalse(new JoniRegularExpression("^a.*$").matches(value));
+        assertFalse(new JoniRegularExpression("^a$").matches(value));
+        assertFalse(new JoniRegularExpression("(?i:^a$)").matches(value));
+        assertFalse(new JoniRegularExpression("(?-m:^a$)").matches(value));
+        assertFalse(new JoniRegularExpression("(?m:^a)$").matches(value));
+        assertFalse(new JoniRegularExpression("(?m:(?-m:^a$))").matches(value));
+        assertTrue(new JoniRegularExpression("(?m:^a$(?-m:\\s+b$))").matches(value));
+        assertFalse(new JoniRegularExpression("(?m:^a$(?-m:\\s+b$))").matches(value + lineTerminator + "c"));
+        assertTrue(new JoniRegularExpression("(?-m:(?m:^a$)\\s+b$)").matches(value));
+        assertFalse(new JoniRegularExpression("(?-m:(?m:^a$)\\s+b$)").matches(value + lineTerminator + "c"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\n", "\r", "\u2028", "\u2029" })
+    void dotShouldMatchLineTerminatorInDotAllGroup(String lineTerminator) {
+        assertTrue(new JoniRegularExpression("^(?s:.)$").matches(lineTerminator));
+        assertTrue(new JoniRegularExpression("^(?s:a.b)$").matches("a" + lineTerminator + "b"));
+        assertFalse(new JoniRegularExpression("^(?s:a).b$").matches("a" + lineTerminator + "b"));
+    }
+
+    @Test
+    void dollarInMultilineGroupShouldOnlyBeAnAnchor() {
+        assertTrue(new JoniRegularExpression("(?m:^[$]$)").matches("a\n$"));
+        assertTrue(new JoniRegularExpression("(?m:^\\$$)").matches("$\na"));
+        assertFalse(new JoniRegularExpression("(?m:^[$]$)").matches("a$\n"));
+    }
+
+    /**
      * Comment groups and inline flag groups that apply to the rest of the pattern
      * are not ECMA-262.
      */

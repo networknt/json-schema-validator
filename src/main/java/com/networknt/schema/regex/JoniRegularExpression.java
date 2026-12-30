@@ -50,7 +50,8 @@ class JoniRegularExpression implements RegularExpression {
 
     JoniRegularExpression(String regex, Syntax syntax) {
         validate(regex);
-        regex = RegularExpressions.replaceDollarAnchors(regex);
+        // In a multiline group Joni matches $ at the end and before what isNewLine accepts
+        regex = RegularExpressions.replaceDollarAnchors(regex, true);
         byte[] bytes = regex.getBytes(StandardCharsets.UTF_8);
         this.pattern = new Regex(bytes, 0, bytes.length, Option.SINGLELINE, ECMAScriptUTF8Encoding.INSTANCE, syntax);
     }
