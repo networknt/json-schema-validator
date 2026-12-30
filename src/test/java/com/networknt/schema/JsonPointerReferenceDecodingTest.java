@@ -102,7 +102,7 @@ class JsonPointerReferenceDecodingTest {
     void encodedLeadingSlashOnlyAppliesToUriFragments() {
         Schema schema = registry().getSchema("{\"$id\":\"https://e.com/a\","
                 + "\"$defs\":{\"b\":{\"type\":\"integer\"}}}");
-        assertEquals(schema.getSchemaNode(), schema.getRefSchemaNode("https://e.com/a%2F$defs%2Fb"));
+        assertNull(schema.getRefSchemaNode("https://e.com/a%2F$defs%2Fb"));
         assertEquals(schema.getSchemaNode().at("/$defs/b"), schema.getRefSchemaNode("https://e.com/a#%2F$defs%2Fb"));
         assertEquals(schema.getSchemaNode().at("/$defs/b"), schema.getRefSchemaNode("/$defs/b"));
     }
@@ -124,5 +124,45 @@ class JsonPointerReferenceDecodingTest {
                 + "\"$dynamicRef\":\"#%2F$defs%2Fa\"}");
         assertTrue(schema.validate("1", InputFormat.JSON).isEmpty());
         assertEquals(1, schema.validate("\"text\"", InputFormat.JSON).size());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "https://e.com/a#, https://e.com/a#%2F$defs%2Fb",
+            "https://e.com/a#, https://e.com/a#/$defs/b",
+            "#, #%2F$defs%2Fb",
+            "#, #/$defs/b" })
+    void lookupPreservesFragmentMarkerInSchemaIdentifier(String id, String ref) {
+        Schema schema = registry().getSchema("{\"$id\":\"" + id + "\","
+                + "\"$defs\":{\"b\":{\"type\":\"integer\"}},\"$ref\":\"" + ref + "\"}");
+        assertTrue(schema.validate("1", InputFormat.JSON).isEmpty());
+        assertEquals(1, schema.validate("\"text\"", InputFormat.JSON).size());
+        assertSame(schema.getSchemaNode().at("/$defs/b"), schema.getRefSchemaNode(ref));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "https://e.com/a/~user", "https://e.com/a/$defs/b",
+            "https://e.com/a/%FF", "https://e.com/a%2F$defs%2Fb", "https://e.com/ab#/$defs/b" })
+    void uriPathSuffixIsNotAJsonPointer(String ref) {
+        Schema schema = registry().getSchema("{\"$id\":\"https://e.com/a\","
+                + "\"$defs\":{\"b\":{\"type\":\"integer\"}},\"~user\":true}");
+        assertNull(schema.getRefSchemaNode(ref));
+        assertSame(schema.getSchemaNode().at("/$defs/b"), schema.getRefSchemaNode("/$defs/b"));
+        assertSame(schema.getSchemaNode().at("/$defs/b"), schema.getRefSchemaNode("https://e.com/a#/$defs/b"));
+    }
+    @Test
+    void barePointerIsNotStrippedAsAnIdPrefix() {
+        Schema schema = registry().getSchema("{\"$id\":\"/$defs\","
+                + "\"$defs\":{\"b\":{\"type\":\"integer\"}}}");
+        assertSame(schema.getSchemaNode().at("/$defs/b"), schema.getRefSchemaNode("/$defs/b"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "https://e.com/a", "https://e.com/a#" })
+    void documentReferenceWithOrWithoutEmptyFragmentReturnsRoot(String id) {
+        Schema schema = registry().getSchema("{\"$id\":\"" + id + "\"}");
+        assertSame(schema.getSchemaNode(), schema.getRefSchemaNode("https://e.com/a"));
+        assertSame(schema.getSchemaNode(), schema.getRefSchemaNode("https://e.com/a#"));
+        assertSame(schema.getSchemaNode(), schema.getRefSchemaNode("#"));
     }
 }
