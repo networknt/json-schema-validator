@@ -322,6 +322,45 @@ public class ExecutionContext {
     final ArrayDeque<Schema> evaluationSchema = new ArrayDeque<>();
     final ArrayDeque<Object> evaluationSchemaPath = new ArrayDeque<>();
 
+    private SingletonFrame singletonFrame;
+
+    private static final class SingletonFrame {
+        private final Schema schema;
+        private final JsonNode node;
+        private final SingletonFrame parent;
+
+        SingletonFrame(Schema schema, JsonNode node, SingletonFrame parent) {
+            this.schema = schema;
+            this.node = node;
+            this.parent = parent;
+        }
+    }
+
+    /**
+     * Evaluates a loose singleton array unless the same schema is already
+     * treating the same instance as a singleton on the active descent.
+     * Unlike real array items, singleton descent does not consume an instance.
+     *
+     * @param schema schema owning the array keyword
+     * @param node the original non-array instance
+     * @param action the singleton evaluation
+     */
+    public void withSingletonArray(Schema schema, JsonNode node, Runnable action) {
+        for (SingletonFrame frame = singletonFrame; frame != null; frame = frame.parent) {
+            if (frame.node == node && frame.schema.getSchemaNode() == schema.getSchemaNode()
+                    && frame.schema.getSchemaLocation().equals(schema.getSchemaLocation())) {
+                return;
+            }
+        }
+        SingletonFrame parent = singletonFrame;
+        singletonFrame = new SingletonFrame(schema, node, parent);
+        try {
+            action.run();
+        } finally {
+            singletonFrame = parent;
+        }
+    }
+
     // Only active, non-validating walks participate. A sibling reference is free
     // to revisit the same schema once the previous branch returns.
     WalkFrame walkFrame;
@@ -448,6 +487,7 @@ public class ExecutionContext {
         private final List<Error> callerErrors = errors;
         private final WalkConfig callerWalkConfig = walkConfig;
         private final WalkFrame callerWalkFrame = walkFrame;
+        private final SingletonFrame callerSingletonFrame = singletonFrame;
         private EvaluationAnnotations callerAnnotations = annotations;
         private final DiscriminatorMapping callerMapping = discriminatorMapping;
         private final boolean predicate;
@@ -458,6 +498,7 @@ public class ExecutionContext {
             structuredOutput = format instanceof OutputFormat.List || format instanceof OutputFormat.Hierarchical;
             // Formatted calls evaluate independent nodes at the same root instance location.
             walkFrame = null;
+            singletonFrame = null;
             discriminatorMapping = new DiscriminatorMapping(new HashMap<>());
             errors = new ArrayList<>();
             failFast = null;
@@ -498,6 +539,7 @@ public class ExecutionContext {
         public void close() {
             walkConfig = callerWalkConfig;
             walkFrame = callerWalkFrame;
+            singletonFrame = callerSingletonFrame;
             discriminatorMapping = callerMapping;
             if (predicate || structuredOutput) {
                 annotations = callerAnnotations;

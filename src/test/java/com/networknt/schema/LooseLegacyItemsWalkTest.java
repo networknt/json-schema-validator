@@ -33,6 +33,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import tools.jackson.databind.JsonNode;
 import com.networknt.schema.annotation.Annotation;
+import com.networknt.schema.dialect.Dialects;
 import com.networknt.schema.serialization.JsonMapperFactory;
 import com.networknt.schema.walk.ApplyDefaultsStrategy;
 import com.networknt.schema.walk.ItemWalkHandler;
@@ -175,6 +176,7 @@ class LooseLegacyItemsWalkTest {
                 .collect(Collectors.toList());
         assertEquals(1, annotations.size());
         assertEquals(Boolean.TRUE, annotations.get(0).getValue());
+        assertEquals("/additionalItems", annotations.get(0).getEvaluationPath().toString());
     }
 
     @Test
@@ -182,6 +184,152 @@ class LooseLegacyItemsWalkTest {
         Schema schema = schema(SpecificationVersion.DRAFT_7, true,
                 "{\"type\":\"array\",\"items\":{\"$ref\":\"#\"}}");
         assertThrows(ValidationLimitExceededException.class, () -> schema.walk("5", InputFormat.JSON, true,
-                context -> context.executionConfig(config -> config.maxEvaluationDepth(16))));
+                context -> context.executionConfig(config -> config.maxEvaluationDepth(1))));
+    }
+
+    static Stream<Arguments> recursiveSingletons() {
+        return Stream.of(
+                Arguments.of("{\"type\":[\"string\",\"array\"],\"items\":{\"$ref\":\"#\"}}", "[\"a\"]"),
+                Arguments.of("{\"type\":\"array\",\"items\":{\"$ref\":\"#\"}}", "[[],{}]"),
+                Arguments.of("{\"type\":\"array\",\"items\":[{\"$ref\":\"#\"}]}", "5"),
+                Arguments.of("{\"items\":[],\"additionalItems\":{\"$ref\":\"#\"}}", "5"),
+                Arguments.of("{\"oneOf\":[{\"type\":\"array\",\"items\":{\"$ref\":\"#\"}},{\"type\":\"string\"}]}", "5"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("recursiveSingletons")
+    void recursiveSingletonsTerminateWithoutConfiguredLimits(String text, String input) {
+        Schema schema = schema(SpecificationVersion.DRAFT_7, true, text);
+        assertTrue(schema.validate(input, InputFormat.JSON).isEmpty());
+        assertTrue(schema.walk(input, InputFormat.JSON, true).getErrors().isEmpty());
+    }
+
+    @Test
+    void recursiveSingletonGuardDoesNotSkipSiblingValues() {
+        Schema schema = schema(SpecificationVersion.DRAFT_7, true,
+                "{\"type\":\"array\",\"minItems\":2,\"items\":{\"$ref\":\"#\"}}");
+        List<Error> validation = schema.validate("[5,5]", InputFormat.JSON);
+        List<Error> walk = schema.walk("[5,5]", InputFormat.JSON, true).getErrors();
+        assertEquals(validation, walk);
+        for (String path : new String[] { "/0", "/1" }) {
+            assertTrue(walk.stream().anyMatch(error -> path.equals(error.getInstanceLocation().toString())));
+        }
+    }
+
+    @Test
+    void openApiNullableArrayDoesNotEvaluateNullAsAnItem() {
+        Schema schema = SchemaRegistry.withDialect(Dialects.getOpenApi30(),
+                builder -> builder.schemaRegistryConfig(SchemaRegistryConfig.builder().typeLoose(true).build()))
+                .getSchema("{\"type\":\"object\",\"properties\":{\"tags\":{\"type\":\"array\",\"nullable\":true,"
+                        + "\"items\":{\"type\":\"string\"},\"minItems\":2}}}");
+        assertTrue(schema.validate("{\"tags\":null}", InputFormat.JSON).isEmpty());
+        assertTrue(schema.walk("{\"tags\":null}", InputFormat.JSON, true).getErrors().isEmpty());
+        assertEquals(2, schema.validate("{\"tags\":[null,null]}", InputFormat.JSON).size());
+        assertEquals(2, schema.walk("{\"tags\":[null,null]}", InputFormat.JSON, true).getErrors().size());
+    }
+
+    @Test
+    void singletonWalkSuppressesDefaultsButRealArrayItemsRetainThem() {
+        String item = "{\"properties\":{\"a\":{\"default\":1},\"nested\":{\"items\":{\"default\":2}}}}";
+        WalkConfig config = WalkConfig.builder().applyDefaultsStrategy(new ApplyDefaultsStrategy(true, true, true)).build();
+        for (String keyword : new String[] { "\"items\":" + item, "\"items\":[" + item + "]",
+                "\"items\":[],\"additionalItems\":" + item }) {
+            Schema schema = schema(SpecificationVersion.DRAFT_7, true, "{" + keyword + "}");
+            JsonNode original = JsonMapperFactory.getInstance().readTree("{\"b\":2,\"nested\":[null]}");
+            for (boolean validate : new boolean[] { false, true }) {
+                JsonNode instance = original.deepCopy();
+                Result result = schema.walk(instance, validate, context -> context.setWalkConfig(config));
+                assertTrue(result.getErrors().isEmpty());
+                assertEquals(original, instance);
+                assertSame(config, result.getExecutionContext().getWalkConfig());
+            }
+            JsonNode array = JsonMapperFactory.getInstance().readTree("[{\"b\":2,\"nested\":[null]}]");
+            assertTrue(schema.walk(array, true, context -> context.setWalkConfig(config)).getErrors().isEmpty());
+            assertEquals(1, array.get(0).get("a").intValue());
+            assertEquals(2, array.get(0).get("nested").get(0).intValue());
+        }
+    }
+
+    @Test
+    void singletonDefaultsDoNotLeakIntoOrOutOfSiblingWalks() {
+        String item = "{\"properties\":{\"a\":{\"default\":1}}}";
+        Schema schema = schema(SpecificationVersion.DRAFT_7, true,
+                "{\"properties\":{\"first\":{\"properties\":{\"b\":{}},\"items\":" + item
+                        + "},\"second\":{\"items\":" + item + "}}}");
+        JsonNode input = JsonMapperFactory.getInstance().readTree("{\"first\":{\"b\":2},\"second\":[{}]}");
+        WalkConfig config = WalkConfig.builder().applyDefaultsStrategy(new ApplyDefaultsStrategy(true, true, true)).build();
+        assertTrue(schema.walk(input, true, context -> context.setWalkConfig(config)).getErrors().isEmpty());
+        assertEquals(JsonMapperFactory.getInstance().readTree("{\"b\":2}"), input.get("first"));
+        assertEquals(1, input.get("second").get(0).get("a").intValue());
+    }
+
+    @Test
+    void additionalItemsFalseReportsContainerForSingletonAndRealArray() {
+        for (String tuple : new String[] { "[]", "[{}]" }) {
+            Schema schema = schema(SpecificationVersion.DRAFT_7, true,
+                    "{\"properties\":{\"t\":{\"items\":" + tuple + ",\"additionalItems\":false}}}");
+            for (String value : "[]".equals(tuple) ? new String[] { "5", "[5]" } : new String[] { "[5,6]" }) {
+                JsonNode instance = JsonMapperFactory.getInstance().readTree("{\"t\":" + value + "}");
+                List<Error> validation = schema.validate(instance);
+                List<Error> walk = schema.walk(instance, true).getErrors();
+                assertEquals(1, validation.size());
+                assertEquals(validation, walk);
+                for (Error error : new Error[] { validation.get(0), walk.get(0) }) {
+                    assertSame(instance.get("t"), error.getInstanceNode());
+                    assertEquals("/t", error.getInstanceLocation().toString());
+                    assertEquals("/properties/t/additionalItems", error.getEvaluationPath().toString());
+                }
+                assertTrue(schema.walk(instance, false).getErrors().isEmpty());
+            }
+        }
+    }
+
+    @Test
+    void additionalItemsAnnotationUsesSiblingEvaluationPathAndCoversRemainingItems() {
+        for (String additional : new String[] { "true", "{}" }) {
+            Schema schema = schema(SpecificationVersion.DRAFT_2019_09, true,
+                    "{\"items\":[{}],\"additionalItems\":" + additional + ",\"unevaluatedItems\":false}");
+            for (boolean walk : new boolean[] { false, true }) {
+                Result result = walk
+                        ? schema.walk("[5,6]", InputFormat.JSON, true,
+                                context -> context.executionConfig(config -> config.annotationCollectionEnabled(true)
+                                        .annotationCollectionFilter(keyword -> true)))
+                        : schema.validate("[5,6]", InputFormat.JSON, OutputFormat.RESULT,
+                                context -> context.executionConfig(config -> config.annotationCollectionEnabled(true)
+                                        .annotationCollectionFilter(keyword -> true)));
+                assertTrue(result.getErrors().isEmpty());
+                List<Annotation> annotations = result.getExecutionContext().getAnnotations().asMap().values().stream()
+                        .flatMap(List::stream).filter(annotation -> "additionalItems".equals(annotation.getKeyword()))
+                        .collect(Collectors.toList());
+                assertEquals(1, annotations.size());
+                assertEquals("/additionalItems", annotations.get(0).getEvaluationPath().toString());
+                assertEquals(Boolean.TRUE, annotations.get(0).getValue());
+            }
+        }
+    }
+
+    @Test
+    void objectFieldCountDoesNotCreatePhantomItemEvents() {
+        Schema schema = schema(SpecificationVersion.DRAFT_7, true,
+                "{\"items\":[{}],\"additionalItems\":{}}");
+        List<WalkEvent> events = new ArrayList<>();
+        WalkConfig config = WalkConfig.builder().itemWalkHandler(ItemWalkHandler.builder()
+                .itemWalkListener(new WalkListener() {
+                    @Override
+                    public WalkFlow onWalkStart(WalkEvent event) {
+                        events.add(event);
+                        return WalkFlow.CONTINUE;
+                    }
+                    @Override
+                    public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                    }
+                }).build()).build();
+        JsonNode node = JsonMapperFactory.getInstance().readTree("{\"a\":1,\"b\":2,\"c\":3}");
+        assertTrue(schema.walk(node, false, context -> context.setWalkConfig(config)).getErrors().isEmpty());
+        assertEquals(2, events.size()); // one tuple slot and one additional-schema placeholder
+        assertEquals("/0", events.get(0).getInstanceLocation().toString());
+        assertEquals("/1", events.get(1).getInstanceLocation().toString());
+        assertNull(events.get(0).getInstanceNode());
+        assertNull(events.get(1).getInstanceNode());
     }
 }

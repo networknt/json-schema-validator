@@ -30,6 +30,8 @@ import com.networknt.schema.SchemaRef;
 import com.networknt.schema.annotation.Annotation;
 import com.networknt.schema.path.NodePath;
 import com.networknt.schema.utils.SchemaRefs;
+import com.networknt.schema.walk.ApplyDefaultsStrategy;
+import com.networknt.schema.walk.WalkConfig;
 
 /**
  * {@link KeywordValidator} for items Draft 4 to Draft 2019-09.
@@ -87,12 +89,16 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
 
     @Override
     public void validate(ExecutionContext executionContext, JsonNode node, JsonNode rootNode, NodePath instanceLocation) {
-        
-
-        if (!node.isArray() && !LooseArraySupport.applies(node, this.parentSchema, this.schemaContext, executionContext)) {
-            // ignores non-arrays
-            return;
+        if (node.isArray()) {
+            validateItems(executionContext, node, rootNode, instanceLocation);
+        } else if (LooseArraySupport.applies(node, this.parentSchema, this.schemaContext, executionContext)) {
+            executionContext.withSingletonArray(this.parentSchema, node,
+                    () -> validateItems(executionContext, node, rootNode, instanceLocation));
         }
+    }
+
+    private void validateItems(ExecutionContext executionContext, JsonNode node, JsonNode rootNode,
+            NodePath instanceLocation) {
         boolean collectAnnotations = hasUnevaluatedItemsInEvaluationPath(executionContext);
 
         // Add items annotation
@@ -127,32 +133,42 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
         if (node.isArray()) {
             int i = 0;
             for (JsonNode n : node) {
-                if (doValidate(executionContext, i, n, rootNode, instanceLocation)) {
+                if (doValidate(executionContext, i, n, node, rootNode, instanceLocation)) {
                     hasAdditionalItem = true;
                 }
                 i++;
             }
         } else {
-            if (doValidate(executionContext, 0, node, rootNode, instanceLocation)) {
+            if (doValidate(executionContext, 0, node, node, rootNode, instanceLocation)) {
                 hasAdditionalItem = true;
             }
         }
 
         if (hasAdditionalItem) {
-            if (collectAnnotations || collectAnnotations(executionContext, "additionalItems")) {
-                executionContext.evaluationPathAddLast("additionalItems");
+            addAdditionalItemsAnnotation(executionContext, instanceLocation, collectAnnotations);
+        }
+    }
+
+    private void addAdditionalItemsAnnotation(ExecutionContext executionContext, NodePath instanceLocation,
+            boolean collectAnnotations) {
+        if (collectAnnotations || collectAnnotations(executionContext, PROPERTY_ADDITIONAL_ITEMS)) {
+            executionContext.evaluationPathRemoveLast(); // remove items
+            executionContext.evaluationPathAddLast(PROPERTY_ADDITIONAL_ITEMS);
+            try {
                 executionContext.getAnnotations()
                         .put(Annotation.builder().instanceLocation(instanceLocation)
                                 .evaluationPath(executionContext.getEvaluationPath())
                                 .schemaLocation(this.additionalItemsSchemaLocation)
-                                .keyword("additionalItems").value(true).build());
+                                .keyword(PROPERTY_ADDITIONAL_ITEMS).value(true).build());
+            } finally {
                 executionContext.evaluationPathRemoveLast();
+                executionContext.evaluationPathAddLast("items");
             }
         }
     }
 
     private boolean doValidate(ExecutionContext executionContext, int i, JsonNode node,
-            JsonNode rootNode, NodePath instanceLocation) {
+            JsonNode container, JsonNode rootNode, NodePath instanceLocation) {
         boolean isAdditionalItem = false;
         NodePath path = instanceLocation.append(i);
 
@@ -191,7 +207,7 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
                         executionContext.evaluationPathRemoveLast(); // remove items
                         executionContext.evaluationPathAddLast("additionalItems");
                         try  {
-                            executionContext.addError(error().instanceNode(rootNode).instanceLocation(instanceLocation)
+                            executionContext.addError(error().instanceNode(container).instanceLocation(instanceLocation)
                                     .keyword("additionalItems")
                                     .messageKey("additionalItems")
                                     .evaluationPath(executionContext.getEvaluationPath())
@@ -213,10 +229,37 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
 
     @Override
     public void walk(ExecutionContext executionContext, JsonNode node, JsonNode rootNode, NodePath instanceLocation, boolean shouldValidateSchema) {
-        boolean collectAnnotations = hasUnevaluatedItemsInEvaluationPath(executionContext);
+        if (shouldValidateSchema
+                && LooseArraySupport.applies(node, this.parentSchema, this.schemaContext, executionContext)) {
+            executionContext.withSingletonArray(this.parentSchema, node,
+                    () -> walkSingleton(executionContext, node, rootNode, instanceLocation));
+        } else {
+            walkItems(executionContext, node, rootNode, instanceLocation, shouldValidateSchema, false);
+        }
+    }
 
-        boolean singleton = shouldValidateSchema
-                && LooseArraySupport.applies(node, this.parentSchema, this.schemaContext, executionContext);
+    private void walkSingleton(ExecutionContext executionContext, JsonNode node, JsonNode rootNode,
+            NodePath instanceLocation) {
+        WalkConfig config = executionContext.getWalkConfig();
+        ApplyDefaultsStrategy defaults = config.getApplyDefaultsStrategy();
+        if (!defaults.shouldApplyPropertyDefaults() && !defaults.shouldApplyArrayDefaults()) {
+            walkItems(executionContext, node, rootNode, instanceLocation, true, true);
+            return;
+        }
+        // The instance is not an actual array item. Defaults must not mutate it
+        // (including nested properties or arrays reached by the item schema).
+        executionContext.setWalkConfig(WalkConfig.builder(config)
+                .applyDefaultsStrategy(ApplyDefaultsStrategy.EMPTY_APPLY_DEFAULTS_STRATEGY).build());
+        try {
+            walkItems(executionContext, node, rootNode, instanceLocation, true, true);
+        } finally {
+            executionContext.setWalkConfig(config);
+        }
+    }
+
+    private void walkItems(ExecutionContext executionContext, JsonNode node, JsonNode rootNode,
+            NodePath instanceLocation, boolean shouldValidateSchema, boolean singleton) {
+        boolean collectAnnotations = hasUnevaluatedItemsInEvaluationPath(executionContext);
 
         // Add items annotation
         if (node != null && (node.isArray() || singleton)
@@ -306,7 +349,7 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
             }
             boolean hasAdditionalItem = false;
             if (this.additionalSchema != null) {
-                int size = singleton ? 1 : node != null ? node.size() : 0;
+                int size = singleton ? 1 : node != null && node.isArray() ? node.size() : 0;
                 int additionalItems = Math.max(1, size - prefixItems);
                 for (int x = 0; x < additionalItems; x++) {
                     int i = x + prefixItems;
@@ -339,20 +382,16 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
                     }
                 }
 
-            } else if (singleton && prefixItems == 0) {
-                // No tuple schema covers the singleton.
-                hasAdditionalItem = doValidate(executionContext, 0, node, rootNode, instanceLocation);
+            } else if (shouldValidateSchema && this.additionalItems != null) {
+                int size = singleton ? 1 : node != null && node.isArray() ? node.size() : 0;
+                for (int i = prefixItems; i < size; i++) {
+                    if (doValidate(executionContext, i, singleton ? node : node.get(i), node, rootNode, instanceLocation)) {
+                        hasAdditionalItem = true;
+                    }
+                }
             }
             if (hasAdditionalItem) {
-                if (collectAnnotations || collectAnnotations(executionContext, "additionalItems")) {
-                    executionContext.evaluationPathAddLast("additionalItems");
-                    executionContext.getAnnotations()
-                            .put(Annotation.builder().instanceLocation(instanceLocation)
-                                    .evaluationPath(executionContext.getEvaluationPath())
-                                    .schemaLocation(this.additionalItemsSchemaLocation)
-                                    .keyword("additionalItems").value(true).build());
-                    executionContext.evaluationPathRemoveLast();
-                }
+                addAdditionalItemsAnnotation(executionContext, instanceLocation, collectAnnotations);
             }
         }
     }
