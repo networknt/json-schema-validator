@@ -45,6 +45,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- The `date` format now rejects signed or extended year representations such as `+02024-02-29`, even when their numeric year is within 0000-9999, as required by RFC 3339.
 - `$ref` now distinguishes percent escapes from literal text and control characters from backslash sequences in `$defs` and `definitions`. A malformed reference such as `#/$defs/100%` now throws `InvalidSchemaRefException` even when a definition named `100%` exists. [#1531](https://github.com/networknt/json-schema-validator/issues/1531)
 - Malformed percent escapes in JSON Pointer references now raise `InvalidSchemaRefException` during `$ref` validation and `Schema.getRefSchemaNode` lookup. The exception includes the original reference and retains the decoder error as its cause. [#1532](https://github.com/networknt/json-schema-validator/issues/1532)
 - `$ref` now resolves numeric anchors such as Draft 4 `id: "#123"` and JSON Pointers with percent-encoded digits or tildes. Both `$ref` and `Schema.getRefSchemaNode` preserve literal `+` characters even alongside percent escapes.
