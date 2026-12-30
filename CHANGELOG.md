@@ -12,6 +12,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- The `date` format now rejects signed or extended year representations such as `+02024-02-29`, even when their numeric year is within 0000-9999, as required by RFC 3339.
 - Decode URI fragments before splitting JSON Pointer reference tokens, including percent-encoded leading slashes. Invalid UTF-8 and invalid tilde escapes now raise an unresolved-reference error instead of potentially selecting another subschema. Use `~1` to reference a key containing a literal slash.
 - To reference a definition named `Pick%3CA%3E`, use `#/$defs/Pick%253CA%253E` (encode each literal `%` as `%25`). The old reference `#/$defs/Pick%3CA%3E` now selects `Pick<A>` and throws `InvalidSchemaRefException` if that name is absent. [#1531](https://github.com/networknt/json-schema-validator/issues/1531)
 - `$ref` now distinguishes percent escapes from literal text and control characters from backslash sequences in `$defs` and `definitions`. A malformed reference such as `#/$defs/100%` now throws `InvalidSchemaRefException` even when a definition named `100%` exists. [#1531](https://github.com/networknt/json-schema-validator/issues/1531)
