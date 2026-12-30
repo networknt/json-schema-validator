@@ -137,13 +137,14 @@ public class UnevaluatedPropertiesValidator extends BaseKeywordValidator {
             }
         }
 
-        // Child walk listeners may add properties while traversing the object.
+        // Only child walks can invoke listeners that modify the object.
+        boolean rejectUnevaluated = this.schemaNode.isBoolean() && !this.schemaNode.booleanValue();
         Set<Entry<String, JsonNode>> fields = node.properties();
-        for (Entry<String, JsonNode> field : walk ? new ArrayList<>(fields) : fields) {
+        for (Entry<String, JsonNode> field : walk && !rejectUnevaluated ? new ArrayList<>(fields) : fields) {
             String fieldName = field.getKey();
             if (!existingEvaluatedProperties.contains(fieldName)) {
                 evaluatedProperties.add(fieldName);
-                if (this.schemaNode.isBoolean() && this.schemaNode.booleanValue() == false) {
+                if (rejectUnevaluated) {
                     // All fails as "unevaluatedProperties: false"
                     executionContext.addError(error().instanceNode(node).instanceLocation(instanceLocation).property(fieldName)
                             .evaluationPath(executionContext.getEvaluationPath()).arguments(fieldName).locale(executionContext.getExecutionConfig().getLocale())

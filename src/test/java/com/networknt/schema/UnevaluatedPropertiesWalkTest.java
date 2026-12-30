@@ -2,9 +2,13 @@ package com.networknt.schema;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.AbstractSet;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map.Entry;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -27,6 +31,7 @@ import com.networknt.schema.walk.WalkListener;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 class UnevaluatedPropertiesWalkTest {
     private static final String DEFAULT_SCHEMA = """
@@ -185,5 +190,48 @@ class UnevaluatedPropertiesWalkTest {
         assertEquals("unevaluatedProperties", error.getKeyword());
         assertEquals("/outer", error.getInstanceLocation().toString());
         assertEquals("extra", error.getProperty());
+    }
+    @Test
+    void falseSchemaFailFastDoesNotSnapshotAllProperties() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{\"unevaluatedProperties\":false}");
+        AtomicInteger visited = new AtomicInteger();
+        ObjectNode instance = new ObjectNode(JsonNodeFactory.instance) {
+            @Override
+            public Set<Entry<String, JsonNode>> properties() {
+                Set<Entry<String, JsonNode>> fields = super.properties();
+                return new AbstractSet<>() {
+                    @Override
+                    public Iterator<Entry<String, JsonNode>> iterator() {
+                        Iterator<Entry<String, JsonNode>> iterator = fields.iterator();
+                        return new Iterator<>() {
+                            @Override
+                            public boolean hasNext() {
+                                return iterator.hasNext();
+                            }
+
+                            @Override
+                            public Entry<String, JsonNode> next() {
+                                visited.incrementAndGet();
+                                return iterator.next();
+                            }
+                        };
+                    }
+
+                    @Override
+                    public int size() {
+                        return fields.size();
+                    }
+                };
+            }
+        };
+        instance.put("first", 1);
+        instance.put("second", 2);
+        instance.put("third", 3);
+        Result result = schema.walk(instance, true,
+                context -> context.executionConfig(config -> config.failFast(true)));
+        assertEquals(1, result.getErrors().size());
+        assertEquals("first", result.getErrors().get(0).getProperty());
+        assertEquals(1, visited.get());
     }
 }
