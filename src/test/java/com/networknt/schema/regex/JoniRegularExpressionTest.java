@@ -25,6 +25,7 @@ import org.joni.exception.SyntaxException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests for JoniRegularExpression.
@@ -271,6 +272,70 @@ class JoniRegularExpressionTest {
     void nonWhitespaceClassShouldNotMatchLatin1NonBreakingSpaceInCharacterSet() {
         RegularExpression regex = new JoniRegularExpression("[\\S]");
         assertFalse(regex.matches("\u00a0"));
+    }
+
+    /**
+     * In ECMA-262 the dot does not match a LineTerminator: line feed, carriage
+     * return, line separator and paragraph separator.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = { "\n", "\r", "\u2028", "\u2029" })
+    void dotShouldNotMatchLineTerminator(String lineTerminator) {
+        assertFalse(new JoniRegularExpression("^.$").matches(lineTerminator));
+        assertFalse(new JoniRegularExpression("^a.*b$").matches("a" + lineTerminator + "b"));
+        assertFalse(new JoniRegularExpression("^.*b").matches("a" + lineTerminator + "b"));
+        assertFalse(new JoniRegularExpression("a.+?b").matches("a" + lineTerminator + "b"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\n", "\r", "\u2028", "\u2029" })
+    void matchMayStartAfterLineTerminator(String lineTerminator) {
+        assertTrue(new JoniRegularExpression(".*b").matches("a" + lineTerminator + "b"));
+        assertTrue(new JoniRegularExpression(".b$").matches(lineTerminator + "ab"));
+    }
+
+    /**
+     * The next line control U+0085 is not a LineTerminator. U+2027 and U+202A are
+     * the code points next to the line and paragraph separators.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = { "a", "\t", "\u0085", "\u2027", "\u202a", "\ud83d\ude00" })
+    void dotShouldMatchOtherCharacters(String value) {
+        assertTrue(new JoniRegularExpression("^.$").matches(value));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\n", "\r", "\u2028", "\u2029" })
+    void lineTerminatorShouldMatchOtherThanDot(String lineTerminator) {
+        assertTrue(new JoniRegularExpression("^[^a]$").matches(lineTerminator));
+        assertTrue(new JoniRegularExpression("^\\s$").matches(lineTerminator));
+        assertTrue(new JoniRegularExpression("^a[\\s\\S]b$").matches("a" + lineTerminator + "b"));
+    }
+
+    /**
+     * Comment groups and inline flag groups that apply to the rest of the pattern
+     * are not ECMA-262.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = { "(?#comment)a", "a(?#comment)", "(?i)abc", "(?ims)abc", "(?-i)abc", "(?i-m)abc",
+            "a(b(?i)c)", "\\\\(?i)a", "[a](?i)b", "[\\]](?#c)" })
+    void invalidGroup(String regex) {
+        assertThrows(SyntaxException.class, () -> new JoniRegularExpression(regex));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "(?:abc)", "(?=a)a", "(?!a)b", "(?<=a)b", "(?<!a)b", "(?<name>x)", "(?i:abc)",
+            "(?i-m:abc)", "(a)?#", "\\(?#", "\\(?i\\)", "[(?#)]", "[(?i)]", "[\\](?i)]" })
+    void validGroup(String regex) {
+        assertDoesNotThrow(() -> new JoniRegularExpression(regex));
+    }
+
+    @Test
+    void groupSyntaxOutsideGroupShouldBeLiteral() {
+        assertTrue(new JoniRegularExpression("^\\(?#$").matches("(#"));
+        assertTrue(new JoniRegularExpression("^\\(?#$").matches("#"));
+        assertTrue(new JoniRegularExpression("^[(?i)]$").matches("?"));
+        assertTrue(new JoniRegularExpression("^(?i:abc)$").matches("ABC"));
     }
 
     enum CharacterClassInput {

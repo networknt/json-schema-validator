@@ -30,6 +30,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 - Preserve parent-relative schema paths when `../` follows leading `./` segments or climbs above the starting directory, as in `file:a/../../schemas/main.json`.
 - Apply `propertyDependencies` only to string-valued properties, avoiding coercion and exceptions for other JSON types.
 - Do not collect property-name annotations at the corresponding property value location.
+- With `JoniRegularExpressionFactory`, `.` no longer matches a carriage return, a line separator (U+2028) or a paragraph separator (U+2029), as in ECMA-262. Comment groups `(?#...)` and groups that only set flags for the rest of the pattern, such as `(?i)`, are now invalid. A group that sets flags for its own contents, such as `(?i:...)`, is still accepted.
 
 ## 3.1.0- 2026-12-28
 
