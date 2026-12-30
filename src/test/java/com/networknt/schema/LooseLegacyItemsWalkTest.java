@@ -37,7 +37,12 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import tools.jackson.databind.JsonNode;
 import com.networknt.schema.annotation.Annotation;
+import com.networknt.schema.dialect.BasicDialectRegistry;
+import com.networknt.schema.dialect.Dialect;
 import com.networknt.schema.dialect.Dialects;
+import com.networknt.schema.keyword.DisallowUnknownKeywordFactory;
+import com.networknt.schema.keyword.KeywordType;
+import com.networknt.schema.keyword.NonValidationKeyword;
 import com.networknt.schema.keyword.KeywordValidator;
 import com.networknt.schema.path.NodePath;
 import com.networknt.schema.path.PathType;
@@ -867,5 +872,135 @@ class LooseLegacyItemsWalkTest {
         assertTrue(schema.walk("5", InputFormat.JSON, true,
                 context -> context.walkConfig(config -> config.itemWalkHandler(handler))).getErrors().isEmpty());
         assertEquals(List.of("start 0", "end 0"), calls);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void recursiveSingletonsWithRecreatedDialectInstances(boolean cache) {
+        String a = "https://example.com/recreated-a";
+        String b = "https://example.com/recreated-b";
+        String dialectId = Dialects.getDraft7().getId();
+        SchemaRegistry registry = SchemaRegistry.builder().defaultDialectId(dialectId)
+                .dialectRegistry(new BasicDialectRegistry(id -> Dialect.builder(Dialects.getDraft7()).build()))
+                .schemaCacheEnabled(cache)
+                .schemaRegistryConfig(SchemaRegistryConfig.builder().typeLoose(true).preloadSchema(false).build())
+                .resourceLoaders(loaders -> loaders.resources(Map.of(
+                        a, "{\"items\":{\"$ref\":\"" + b + "\"}}",
+                        b, "{\"items\":{\"$ref\":\"" + a + "\"}}")))
+                .build();
+        Schema schema = registry.getSchema(SchemaLocation.of(a));
+        for (String input : List.of("5", "true", "[5,5]")) {
+            assertTrue(schema.validate(input, InputFormat.JSON).isEmpty());
+            assertTrue(schema.walk(input, InputFormat.JSON, true).getErrors().isEmpty());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void laterListenersCanReadItemErrorsAfterReentrantNonFailFastValidation(boolean invalidItem) {
+        Schema schema = schema(SpecificationVersion.DRAFT_7, true,
+                invalidItem ? "{\"items\":{\"type\":\"string\"}}" : "{\"items\":{}}");
+        Schema assertion = schema(SpecificationVersion.DRAFT_7, true, "{\"const\":2}");
+        List<List<String>> received = new ArrayList<>();
+        ItemWalkHandler.Builder handler = ItemWalkHandler.builder();
+        for (int i = 0; i < 3; i++) {
+            int index = i;
+            handler.itemWalkListener(new WalkListener() {
+                @Override
+                public WalkFlow onWalkStart(WalkEvent event) {
+                    return WalkFlow.CONTINUE;
+                }
+
+                @Override
+                public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                    received.add(errors.stream().map(Error::getKeyword).toList());
+                    if (index == 0) {
+                        assertion.validate(event.getExecutionContext(), event.getInstanceNode(),
+                                event.getRootNode(), event.getInstanceLocation());
+                    }
+                }
+            });
+        }
+        Result result = schema.walk("[1]", InputFormat.JSON, true,
+                context -> context.walkConfig(config -> config.itemWalkHandler(handler.build())));
+        List<String> original = invalidItem ? List.of("type") : List.of();
+        assertEquals(List.of(original, original, original), received);
+        assertEquals(invalidItem ? List.of("type", "const") : List.of("const"),
+                result.getErrors().stream().map(Error::getKeyword).toList());
+    }
+
+    @Test
+    void listenerEditsToLiveErrorSliceRemainVisibleToLaterListeners() {
+        Schema schema = schema(SpecificationVersion.DRAFT_7, true, "{\"items\":{\"type\":\"string\"}}");
+        List<Integer> counts = new ArrayList<>();
+        ItemWalkHandler handler = ItemWalkHandler.builder()
+                .itemWalkListener(new WalkListener() {
+                    @Override
+                    public WalkFlow onWalkStart(WalkEvent event) {
+                        return WalkFlow.CONTINUE;
+                    }
+
+                    @Override
+                    public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                        counts.add(errors.size());
+                        errors.clear();
+                    }
+                })
+                .itemWalkListener(new WalkListener() {
+                    @Override
+                    public WalkFlow onWalkStart(WalkEvent event) {
+                        return WalkFlow.CONTINUE;
+                    }
+
+                    @Override
+                    public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                        counts.add(errors.size());
+                    }
+                }).build();
+        Result result = schema.walk("[1]", InputFormat.JSON, true,
+                context -> context.walkConfig(config -> config.itemWalkHandler(handler)));
+        assertEquals(List.of(1, 0), counts);
+        assertTrue(result.getErrors().isEmpty());
+    }
+
+    @ParameterizedTest
+    @MethodSource("customAdditionalItemsDialects")
+    void booleanAdditionalItemsInMinimalCustomDialects(SpecificationVersion version, boolean allowed) {
+        Dialect.Builder builder = Dialect.builder("urn:test:minimal-additional-items")
+                .keyword(KeywordType.ITEMS_LEGACY).keyword(new NonValidationKeyword("additionalItems"))
+                .unknownKeywordFactory(DisallowUnknownKeywordFactory.getInstance());
+        if (version != null) {
+            builder.specificationVersion(version);
+        }
+        Dialect dialect = builder.build();
+        Schema schema = SchemaRegistry.withDialect(dialect, config -> config.schemaRegistryConfig(
+                SchemaRegistryConfig.builder().typeLoose(true).build()))
+                .getSchema("{\"items\":[{}],\"additionalItems\":" + allowed + "}");
+        assertTrue(schema.validate("[1]", InputFormat.JSON).isEmpty());
+        assertEquals(allowed ? 0 : 1, schema.validate("[1,2]", InputFormat.JSON).size());
+        assertEquals(schema.validate("[1,2]", InputFormat.JSON), schema.walk("[1,2]", InputFormat.JSON, true).getErrors());
+        List<String> starts = new ArrayList<>();
+        List<String> ends = new ArrayList<>();
+        Result result = schema.walk("[1,2]", InputFormat.JSON, true, context -> context.walkConfig(
+                config -> config.itemWalkHandler(ItemWalkHandler.builder().itemWalkListener(new WalkListener() {
+                    @Override
+                    public WalkFlow onWalkStart(WalkEvent event) {
+                        starts.add(event.getKeyword());
+                        return "additionalItems".equals(event.getKeyword()) ? WalkFlow.SKIP : WalkFlow.CONTINUE;
+                    }
+
+                    @Override
+                    public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                        ends.add(event.getKeyword());
+                    }
+                }).build())));
+        assertTrue(result.getErrors().isEmpty());
+        assertEquals(List.of("items", "additionalItems"), starts);
+        assertEquals(starts, ends);
+    }
+
+    static Stream<Arguments> customAdditionalItemsDialects() {
+        return Stream.of(null, SpecificationVersion.DRAFT_4, SpecificationVersion.DRAFT_7)
+                .flatMap(version -> Stream.of(Arguments.of(version, false), Arguments.of(version, true)));
     }
 }

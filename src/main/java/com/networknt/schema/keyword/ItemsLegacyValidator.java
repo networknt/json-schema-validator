@@ -97,13 +97,17 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
     }
 
     private static JsonNode additionalItemsWalkSchemaNode(SchemaContext schemaContext, JsonNode booleanNode) {
-        if (schemaContext.getDialect().getSpecificationVersion() != SpecificationVersion.DRAFT_4) {
+        SpecificationVersion version = schemaContext.getDialect().getSpecificationVersion();
+        if (version != null && version.getOrder() >= SpecificationVersion.DRAFT_6.getOrder()
+                && schemaContext.getDialect().getKeywords().containsKey(booleanNode.asString())) {
             return booleanNode;
         }
-        // Draft 4 permits boolean additionalItems, but not standalone boolean schemas.
-        // Expose an equivalent schema to item listeners.
+        // Draft 4 and unversioned dialects do not support standalone boolean schemas.
+        // A custom dialect may also omit boolean or not keywords. Use an object
+        // listener schema without introducing unknown keywords; the actual boolean
+        // additionalItems assertion is enforced by this validator.
         ObjectNode equivalent = JsonNodeFactory.instance.objectNode();
-        if (!booleanNode.booleanValue()) {
+        if (!booleanNode.booleanValue() && schemaContext.getDialect().getKeywords().containsKey("not")) {
             equivalent.set("not", JsonNodeFactory.instance.objectNode());
         }
         return equivalent;

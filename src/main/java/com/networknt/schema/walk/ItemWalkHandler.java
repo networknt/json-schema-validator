@@ -25,6 +25,7 @@ import com.networknt.schema.path.NodePath;
 import com.networknt.schema.Error;
 
 import java.util.ArrayList;
+import java.util.ConcurrentModificationException;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -104,16 +105,26 @@ public class ItemWalkHandler extends AbstractWalkHandler {
                 for (int i = 0; i < started; i++) {
                     // A nested assertion may append to the backing error list and
                     // invalidate its subList. Retain the item diagnostics for later listeners.
-                    List<Error> before = i + 1 < started && !errors.isEmpty() ? new ArrayList<>(errors) : null;
+                    List<Error> before = i + 1 < started ? new ArrayList<>(errors) : null;
                     try {
                         standard.itemWalkListeners.get(i).onWalkEnd(event, errors);
+                        if (before != null) {
+                            // A listener may also add diagnostics without failing fast.
+                            // Retain edits through a still-valid live slice, but do not
+                            // pass an invalidated subList to the next listener.
+                            try {
+                                errors.size();
+                            } catch (ConcurrentModificationException invalidated) {
+                                errors = before;
+                            }
+                        }
                     } catch (FailFastAssertionException e) {
                         if (failure == null) {
                             failure = e;
                         } else if (failure != e) {
                             failure.addSuppressed(e);
                         }
-                        errors = before != null ? before : new ArrayList<>(failure.getErrors());
+                        errors = before != null && !before.isEmpty() ? before : new ArrayList<>(failure.getErrors());
                     }
                 }
                 if (failure != null) {

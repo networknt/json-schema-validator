@@ -22,6 +22,7 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
 
 import tools.jackson.databind.JsonNode;
@@ -386,7 +387,9 @@ public class ExecutionContext {
         SchemaContext a = first.getSchemaContext();
         SchemaContext b = second.getSchemaContext();
         if (!location.equals(second.getSchemaLocation())
-                || a.getSchemaRegistry() != b.getSchemaRegistry() || a.getDialect() != b.getDialect()) {
+                || a.getSchemaRegistry() != b.getSchemaRegistry()
+                || !Objects.equals(a.getDialect().getId(), b.getDialect().getId())
+                || a.getDialect().getSpecificationVersion() != b.getDialect().getSpecificationVersion()) {
             return false;
         }
         // Copies within one document can share their schema node. Separate anonymous
