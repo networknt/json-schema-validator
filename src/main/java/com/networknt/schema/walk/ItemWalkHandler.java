@@ -24,8 +24,8 @@ import com.networknt.schema.keyword.KeywordValidator;
 import com.networknt.schema.path.NodePath;
 import com.networknt.schema.Error;
 
+import java.util.AbstractList;
 import java.util.ArrayList;
-import java.util.ConcurrentModificationException;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -57,81 +57,203 @@ public class ItemWalkHandler extends AbstractWalkHandler {
     }
     
     /**
-     * Creates state local to one item visit. The standard handler is shared across
-     * executions, so the number of started listeners must not be stored on it.
-     * Custom handlers (including subclasses) retain their own pre/post contract.
+     * Walks one item using the configured handler, balancing callbacks on a
+     * fail-fast assertion. The state belongs to this visit, not the shared handler.
      *
-     * @param handler configured item walk handler
-     * @return handler for the current visit
+     * @param context the execution context
+     * @param keyword the item keyword
+     * @param node the item
+     * @param rootNode the original instance root
+     * @param location the item instance location
+     * @param schema the item schema
+     * @param validator the item validator
+     * @param action the item evaluation
      */
-    public static WalkHandler forItem(WalkHandler handler) {
-        if (handler.getClass() != ItemWalkHandler.class) {
-            return handler;
+    public static void walkItem(ExecutionContext context, String keyword, JsonNode node, JsonNode rootNode,
+            NodePath location, Schema schema, KeywordValidator validator, Runnable action) {
+        WalkHandler handler = context.getWalkConfig().getItemWalkHandler();
+        // A subclass may override preWalk/postWalk, so only the standard handler
+        // is dispatched through its registered listeners directly.
+        ItemWalkHandler standard = handler.getClass() == ItemWalkHandler.class ? (ItemWalkHandler) handler : null;
+        if (handler == WalkConfig.NoOpWalkHandler.getInstance()
+                || (standard != null && (standard.itemWalkListeners == null || standard.itemWalkListeners.isEmpty()))) {
+            action.run();
+            return;
         }
-        ItemWalkHandler standard = (ItemWalkHandler) handler;
-        if (standard.itemWalkListeners == null || standard.itemWalkListeners.isEmpty()) {
-            return handler;
-        }
-        return new WalkHandler() {
-            private int started;
 
-            @Override
-            public boolean preWalk(ExecutionContext executionContext, String keyword, JsonNode instanceNode,
-                    JsonNode rootNode, NodePath instanceLocation, Schema schema, KeywordValidator validator) {
-                WalkEvent event = standard.constructWalkEvent(executionContext, keyword, instanceNode,
-                        rootNode, instanceLocation, schema, validator);
-                boolean execute = true;
+        int started = 0;
+        int currentErrors = context.getErrors().size();
+        FailFastAssertionException failure = null;
+        try {
+            boolean execute = true;
+            if (standard != null) {
+                WalkEvent event = standard.constructWalkEvent(context, keyword, node, rootNode, location, schema, validator);
                 for (WalkListener listener : standard.itemWalkListeners) {
                     // Count even the listener whose start callback throws.
                     started++;
                     WalkFlow flow = listener.onWalkStart(event);
                     if (WalkFlow.ABORT.equals(flow)) {
-                        return false;
+                        execute = false;
+                        break;
                     }
                     if (WalkFlow.SKIP.equals(flow)) {
                         execute = false;
                     }
                 }
-                return execute;
+            } else {
+                execute = handler.preWalk(context, keyword, node, rootNode, location, schema, validator);
             }
+            currentErrors = context.getErrors().size();
+            if (execute) {
+                action.run();
+            }
+        } catch (FailFastAssertionException e) {
+            failure = e;
+        }
 
-            @Override
-            public void postWalk(ExecutionContext executionContext, String keyword, JsonNode instanceNode,
-                    JsonNode rootNode, NodePath instanceLocation, Schema schema, KeywordValidator validator,
-                    List<Error> errors) {
-                WalkEvent event = standard.constructWalkEvent(executionContext, keyword, instanceNode,
-                        rootNode, instanceLocation, schema, validator);
-                FailFastAssertionException failure = null;
-                for (int i = 0; i < started; i++) {
-                    // A nested assertion may append to the backing error list and
-                    // invalidate its subList. Retain the item diagnostics for later listeners.
-                    List<Error> before = i + 1 < started ? new ArrayList<>(errors) : null;
-                    try {
-                        standard.itemWalkListeners.get(i).onWalkEnd(event, errors);
-                        if (before != null) {
-                            // A listener may also add diagnostics without failing fast.
-                            // Retain edits through a still-valid live slice, but do not
-                            // pass an invalidated subList to the next listener.
-                            try {
-                                errors.size();
-                            } catch (ConcurrentModificationException invalidated) {
-                                errors = before;
-                            }
+        List<Error> backing = context.getErrors();
+        int start = Math.min(currentErrors, backing.size());
+        ItemErrors errors = new ItemErrors(backing, start);
+        if (failure != null && !errors.contains(failure.getError())) {
+            // A nested evaluation can restore its own error list before propagating.
+            errors.addDetached(failure.getError());
+        }
+        if (standard != null) {
+            WalkEvent event = standard.constructWalkEvent(context, keyword, node, rootNode, location, schema, validator);
+            for (int i = 0; i < started; i++) {
+                try {
+                    standard.itemWalkListeners.get(i).onWalkEnd(event, errors);
+                } catch (FailFastAssertionException e) {
+                    if (failure == null) {
+                        failure = e;
+                        if (errors.isEmpty()) {
+                            errors.addDetached(e.getError());
                         }
-                    } catch (FailFastAssertionException e) {
-                        if (failure == null) {
-                            failure = e;
-                        } else if (failure != e) {
-                            failure.addSuppressed(e);
-                        }
-                        errors = before != null && !before.isEmpty() ? before : new ArrayList<>(failure.getErrors());
+                    } else if (failure != e) {
+                        failure.addSuppressed(e);
                     }
                 }
-                if (failure != null) {
-                    throw failure;
+            }
+        } else {
+            try {
+                handler.postWalk(context, keyword, node, rootNode, location, schema, validator, errors);
+            } catch (FailFastAssertionException e) {
+                if (failure == null) {
+                    failure = e;
+                } else if (failure != e) {
+                    failure.addSuppressed(e);
                 }
             }
-        };
+        }
+        if (failure != null) {
+            // Cleanup can report further assertions in the same list. Restore the
+            // first failure before unwinding, so parent item listeners observe
+            // the same diagnostic as the public fail-fast result.
+            Error first = failure.getError();
+            List<Error> tail = backing.subList(Math.min(start, backing.size()), backing.size());
+            boolean reported = tail.stream().anyMatch(error -> error == first);
+            tail.clear();
+            // Do not introduce a diagnostic into the result list if it was
+            // detached or deliberately removed. Parent visits receive it from
+            // the propagated exception in that case.
+            if (reported) {
+                backing.add(first);
+            }
+            context.setErrors(backing);
+            throw failure;
+        }
+    }
+
+    /**
+     * A stable item-local range. Nested validation may append to the execution
+     * context's list without changing the diagnostics passed to item listeners.
+     * Edits through this list are reflected in the backing range while it still
+     * contains the same diagnostic objects, even after unrelated errors are appended.
+     */
+    private static final class ItemErrors extends AbstractList<Error> {
+        private final List<Error> backing;
+        private final int start;
+        private final List<Error> snapshot;
+        private boolean attached = true;
+
+        ItemErrors(List<Error> backing, int start) {
+            this.backing = backing;
+            this.start = start;
+            this.snapshot = new ArrayList<>(backing.subList(start, backing.size()));
+        }
+
+        private boolean attached() {
+            if (attached) {
+                if (backing.size() < start + snapshot.size()) {
+                    attached = false;
+                } else {
+                    for (int i = 0; i < snapshot.size(); i++) {
+                        if (backing.get(start + i) != snapshot.get(i)) {
+                            attached = false;
+                            break;
+                        }
+                    }
+                }
+            }
+            return attached;
+        }
+
+        void addDetached(Error error) {
+            attached = false;
+            snapshot.add(error);
+            modCount++;
+        }
+
+        @Override
+        public Error get(int index) {
+            return snapshot.get(index);
+        }
+
+        @Override
+        public int size() {
+            return snapshot.size();
+        }
+
+        @Override
+        public Error set(int index, Error error) {
+            snapshot.get(index); // bounds check before modifying the backing list
+            if (attached()) {
+                backing.set(start + index, error);
+            }
+            return snapshot.set(index, error);
+        }
+
+        @Override
+        public void add(int index, Error error) {
+            if (index < 0 || index > snapshot.size()) {
+                throw new IndexOutOfBoundsException(index);
+            }
+            if (attached()) {
+                backing.add(start + index, error);
+            }
+            snapshot.add(index, error);
+            modCount++;
+        }
+
+        @Override
+        public Error remove(int index) {
+            snapshot.get(index);
+            if (attached()) {
+                backing.remove(start + index);
+            }
+            modCount++;
+            return snapshot.remove(index);
+        }
+
+        @Override
+        protected void removeRange(int fromIndex, int toIndex) {
+            List<Error> range = snapshot.subList(fromIndex, toIndex);
+            if (attached()) {
+                backing.subList(start + fromIndex, start + toIndex).clear();
+            }
+            range.clear();
+            modCount++;
+        }
     }
 
     public static Builder builder() {

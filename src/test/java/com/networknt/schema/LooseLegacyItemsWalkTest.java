@@ -1003,4 +1003,216 @@ class LooseLegacyItemsWalkTest {
         return Stream.of(null, SpecificationVersion.DRAFT_4, SpecificationVersion.DRAFT_7)
                 .flatMap(version -> Stream.of(Arguments.of(version, false), Arguments.of(version, true)));
     }
+
+    @Test
+    void unversionedDialectDoesNotAssumeFloatingPointIntegerAlternative() {
+        Dialect dialect = Dialect.builder("urn:test:unversioned-union")
+                .keyword(KeywordType.TYPE).keyword(KeywordType.ITEMS_LEGACY)
+                .keyword(KeywordType.MIN_ITEMS).keyword(KeywordType.MAX_ITEMS).build();
+        SchemaRegistry registry = SchemaRegistry.withDialect(dialect, config -> config.schemaRegistryConfig(
+                SchemaRegistryConfig.builder().typeLoose(true).build()));
+        Schema schema = registry.getSchema("{\"type\":[\"array\",\"integer\"],\"items\":{}}");
+        for (String input : List.of("1", "1.0", "1.5", "[1]")) {
+            assertTrue(schema.validate(input, InputFormat.JSON).isEmpty());
+            assertTrue(schema.walk(input, InputFormat.JSON, true).getErrors().isEmpty());
+        }
+        Schema constrained = registry.getSchema("{\"type\":[\"array\",\"integer\"],\"items\":{\"type\":\"string\"},\"minItems\":2}");
+        assertTrue(constrained.validate("1", InputFormat.JSON).isEmpty());
+        assertTrue(constrained.walk("1", InputFormat.JSON, true).getErrors().isEmpty());
+        assertEquals(2, constrained.validate("1.0", InputFormat.JSON).size());
+        assertEquals(constrained.validate("1.0", InputFormat.JSON),
+                constrained.walk("1.0", InputFormat.JSON, true).getErrors());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\"items\":{\"type\":\"string\"}", "\"prefixItems\":[{\"type\":\"string\"}]" })
+    void mixedDialectFailFastBalancesNestedItemCallbacks(String keyword) {
+        String uri = "https://example.com/modern";
+        SchemaRegistry registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7,
+                builder -> builder.schemaRegistryConfig(SchemaRegistryConfig.builder().typeLoose(true).build())
+                        .resourceLoaders(loaders -> loaders.resources(Map.of(uri,
+                                "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\"," + keyword + "}"))));
+        Schema schema = registry.getSchema("{\"items\":{\"properties\":{\"x\":{\"$ref\":\"" + uri + "\"}}}}");
+        for (String input : List.of("{\"x\":[1]}", "[{\"x\":[1]}]")) {
+            List<String> calls = new ArrayList<>();
+            List<List<String>> diagnostics = new ArrayList<>();
+            Result result = schema.walk(input, InputFormat.JSON, true, context -> {
+                context.executionConfig(config -> config.failFast(true));
+                context.walkConfig(config -> config.itemWalkHandler(ItemWalkHandler.builder()
+                        .itemWalkListener(new WalkListener() {
+                            @Override
+                            public WalkFlow onWalkStart(WalkEvent event) {
+                                calls.add("start " + event.getInstanceLocation());
+                                return WalkFlow.CONTINUE;
+                            }
+
+                            @Override
+                            public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                                calls.add("end " + event.getInstanceLocation());
+                                diagnostics.add(errors.stream().map(Error::getKeyword).toList());
+                            }
+                        }).build()));
+            });
+            assertEquals(List.of("start /0", "start /0/x/0", "end /0/x/0", "end /0"), calls);
+            assertEquals(List.of(List.of("type"), List.of("type")), diagnostics);
+            assertEquals(1, result.getErrors().size());
+            assertEquals("type", result.getErrors().get(0).getKeyword());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void parentItemDoesNotReceiveSuppressedCleanupErrors(boolean initialFailure) {
+        Schema schema = schema(SpecificationVersion.DRAFT_7, true, initialFailure
+                ? "{\"items\":{\"items\":{\"type\":\"string\"}}}"
+                : "{\"items\":{\"items\":{}}}");
+        Schema firstCleanup = schema(SpecificationVersion.DRAFT_7, true, "{\"const\":2}");
+        Schema secondCleanup = schema(SpecificationVersion.DRAFT_7, true, "{\"enum\":[3]}");
+        List<String> parentErrors = new ArrayList<>();
+        List<String> childErrors = new ArrayList<>();
+        ItemWalkHandler handler = ItemWalkHandler.builder()
+                .itemWalkListener(new WalkListener() {
+                    @Override
+                    public WalkFlow onWalkStart(WalkEvent event) {
+                        return WalkFlow.CONTINUE;
+                    }
+
+                    @Override
+                    public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                        if ("/0/0".equals(event.getInstanceLocation().toString())) {
+                            firstCleanup.validate(event.getExecutionContext(), event.getInstanceNode(),
+                                    event.getRootNode(), event.getInstanceLocation());
+                        }
+                    }
+                }).itemWalkListener(new WalkListener() {
+                    @Override
+                    public WalkFlow onWalkStart(WalkEvent event) {
+                        return WalkFlow.CONTINUE;
+                    }
+
+                    @Override
+                    public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                        if ("/0/0".equals(event.getInstanceLocation().toString())) {
+                            childErrors.addAll(errors.stream().map(Error::getKeyword).toList());
+                            secondCleanup.validate(event.getExecutionContext(), event.getInstanceNode(),
+                                    event.getRootNode(), event.getInstanceLocation());
+                        } else {
+                            parentErrors.addAll(errors.stream().map(Error::getKeyword).toList());
+                        }
+                    }
+                }).build();
+        Result result = schema.walk("[[1]]", InputFormat.JSON, true, context -> {
+            context.executionConfig(config -> config.failFast(true));
+            context.walkConfig(config -> config.itemWalkHandler(handler));
+        });
+        String first = initialFailure ? "type" : "const";
+        assertEquals(List.of(first), childErrors);
+        assertEquals(List.of(first), parentErrors);
+        assertEquals(List.of(first), result.getErrors().stream().map(Error::getKeyword).toList());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void listenerEditsSurviveNestedValidationThatChangesBackingList(boolean clearBeforeNested) {
+        Schema schema = schema(SpecificationVersion.DRAFT_7, true, "{\"items\":{\"type\":\"string\"}}");
+        Schema assertion = schema(SpecificationVersion.DRAFT_7, true, "{\"const\":2}");
+        List<List<String>> observed = new ArrayList<>();
+        ItemWalkHandler handler = ItemWalkHandler.builder()
+                .itemWalkListener(new WalkListener() {
+                    @Override
+                    public WalkFlow onWalkStart(WalkEvent event) {
+                        return WalkFlow.CONTINUE;
+                    }
+
+                    @Override
+                    public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                        if (clearBeforeNested) {
+                            errors.clear();
+                        }
+                        assertion.validate(event.getExecutionContext(), event.getInstanceNode(),
+                                event.getRootNode(), event.getInstanceLocation());
+                        observed.add(errors.stream().map(Error::getKeyword).toList());
+                        if (!clearBeforeNested) {
+                            errors.clear();
+                        }
+                    }
+                })
+                .itemWalkListener(new WalkListener() {
+                    @Override
+                    public WalkFlow onWalkStart(WalkEvent event) {
+                        return WalkFlow.CONTINUE;
+                    }
+
+                    @Override
+                    public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                        observed.add(errors.stream().map(Error::getKeyword).toList());
+                    }
+                }).build();
+        Result result = schema.walk("[1]", InputFormat.JSON, true,
+                context -> context.walkConfig(config -> config.itemWalkHandler(handler)));
+        assertEquals(List.of(clearBeforeNested ? List.of() : List.of("type"), List.of()), observed);
+        assertEquals(List.of("const"), result.getErrors().stream().map(Error::getKeyword).toList());
+    }
+
+    @Test
+    void clearedPrimaryFailureIsStillPropagatedWhenCleanupAlsoFails() {
+        Schema schema = schema(SpecificationVersion.DRAFT_7, true,
+                "{\"items\":{\"items\":{\"type\":\"string\"}}}");
+        Schema assertion = schema(SpecificationVersion.DRAFT_7, true, "{\"const\":2}");
+        List<List<String>> observed = new ArrayList<>();
+        ItemWalkHandler handler = ItemWalkHandler.builder().itemWalkListener(new WalkListener() {
+            @Override
+            public WalkFlow onWalkStart(WalkEvent event) {
+                return WalkFlow.CONTINUE;
+            }
+
+            @Override
+            public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                if ("/0/0".equals(event.getInstanceLocation().toString())) {
+                    errors.clear();
+                    assertion.validate(event.getExecutionContext(), event.getInstanceNode(),
+                            event.getRootNode(), event.getInstanceLocation());
+                }
+            }
+        }).itemWalkListener(new WalkListener() {
+            @Override
+            public WalkFlow onWalkStart(WalkEvent event) {
+                return WalkFlow.CONTINUE;
+            }
+
+            @Override
+            public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                observed.add(errors.stream().map(Error::getKeyword).toList());
+            }
+        }).build();
+        Result result = schema.walk("[[1]]", InputFormat.JSON, true, context -> {
+            context.executionConfig(config -> config.failFast(true));
+            context.walkConfig(config -> config.itemWalkHandler(handler));
+        });
+        assertEquals(List.of(List.of(), List.of("type")), observed);
+        assertEquals(List.of("type"), result.getErrors().stream().map(Error::getKeyword).toList());
+    }
+
+    @Test
+    void evaluationLimitDuringCleanupIsNotSwallowedByFailFastHandling() {
+        Schema schema = schema(SpecificationVersion.DRAFT_7, true, "{\"items\":{\"type\":\"string\"}}");
+        Schema assertion = schema(SpecificationVersion.DRAFT_7, true, "{\"const\":2}");
+        assertThrows(ValidationLimitExceededException.class, () -> schema.walk("[1]", InputFormat.JSON, true,
+                context -> {
+                    context.executionConfig(config -> config.failFast(true).maxErrors(1));
+                    context.walkConfig(config -> config.itemWalkHandler(ItemWalkHandler.builder()
+                            .itemWalkListener(new WalkListener() {
+                                @Override
+                                public WalkFlow onWalkStart(WalkEvent event) {
+                                    return WalkFlow.CONTINUE;
+                                }
+
+                                @Override
+                                public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                                    assertion.validate(event.getExecutionContext(), event.getInstanceNode(),
+                                            event.getRootNode(), event.getInstanceLocation());
+                                }
+                            }).build()));
+                }));
+    }
 }

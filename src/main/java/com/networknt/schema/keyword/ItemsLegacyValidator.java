@@ -26,7 +26,6 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 import com.networknt.schema.Error;
 import com.networknt.schema.ExecutionContext;
-import com.networknt.schema.FailFastAssertionException;
 import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaContext;
 import com.networknt.schema.SchemaLocation;
@@ -36,7 +35,6 @@ import com.networknt.schema.annotation.Annotation;
 import com.networknt.schema.path.NodePath;
 import com.networknt.schema.utils.SchemaRefs;
 import com.networknt.schema.walk.ItemWalkHandler;
-import com.networknt.schema.walk.WalkHandler;
 
 /**
  * {@link KeywordValidator} for items Draft 4 to Draft 2019-09.
@@ -437,41 +435,7 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
             executionContext.evaluationPathAddLast(keyword);
         }
         try {
-            WalkHandler handler = ItemWalkHandler.forItem(executionContext.getWalkConfig().getItemWalkHandler());
-            int currentErrors = executionContext.getErrors().size();
-            List<Error> itemErrors;
-            FailFastAssertionException failure = null;
-            try {
-                boolean executeWalk = handler.preWalk(executionContext, keyword, node, rootNode, instanceLocation,
-                        walkSchema, this);
-                currentErrors = executionContext.getErrors().size();
-                if (executeWalk) {
-                    action.run();
-                }
-                itemErrors = executionContext.getErrorsSince(currentErrors);
-            } catch (FailFastAssertionException e) {
-                // A listener or the child schema may stop validation at the first assertion.
-                failure = e;
-                itemErrors = executionContext.getErrorsSince(currentErrors);
-                if (!itemErrors.contains(e.getError())) {
-                    // Preserve the failure even if a nested evaluation restored its error list.
-                    itemErrors = new ArrayList<>(itemErrors);
-                    itemErrors.add(e.getError());
-                }
-            }
-            try {
-                handler.postWalk(executionContext, keyword, node, rootNode, instanceLocation, walkSchema, this, itemErrors);
-            } catch (FailFastAssertionException e) {
-                if (failure == null) {
-                    throw e;
-                }
-                if (failure != e) {
-                    failure.addSuppressed(e);
-                }
-            }
-            if (failure != null) {
-                throw failure;
-            }
+            ItemWalkHandler.walkItem(executionContext, keyword, node, rootNode, instanceLocation, walkSchema, this, action);
         } finally {
             if (additionalItems) {
                 executionContext.evaluationPathRemoveLast();

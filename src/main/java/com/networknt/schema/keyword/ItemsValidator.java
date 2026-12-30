@@ -26,6 +26,7 @@ import com.networknt.schema.SchemaContext;
 import com.networknt.schema.annotation.Annotation;
 import com.networknt.schema.path.NodePath;
 import com.networknt.schema.utils.SchemaRefs;
+import com.networknt.schema.walk.ItemWalkHandler;
 
 /**
  * {@link KeywordValidator} for items from Draft 2012-12.
@@ -145,29 +146,9 @@ public class ItemsValidator extends BaseKeywordValidator {
 
     private void walkSchema(ExecutionContext executionContext, Schema walkSchema, JsonNode node, JsonNode rootNode,
             NodePath instanceLocation, boolean shouldValidateSchema) {
-        //@formatter:off
-        boolean executeWalk = executionContext.getWalkConfig().getItemWalkHandler().preWalk(
-            executionContext,
-            KeywordType.ITEMS.getValue(),
-            node,
-            rootNode,
-            instanceLocation,
-            walkSchema, this
-        );
-        int currentErrors = executionContext.getErrors().size();
-        if (executeWalk) {
-            walkSchema.walk(executionContext, node, rootNode, instanceLocation, shouldValidateSchema);
-        }
-        executionContext.getWalkConfig().getItemWalkHandler().postWalk(
-            executionContext,
-            KeywordType.ITEMS.getValue(),
-            node,
-            rootNode,
-            instanceLocation,
-            walkSchema,
-            this, executionContext.getErrorsSince(currentErrors)
-        );
-        //@formatter:on
+        ItemWalkHandler.walkItem(executionContext, KeywordType.ITEMS.getValue(), node, rootNode,
+                instanceLocation, walkSchema, this,
+                () -> walkSchema.walk(executionContext, node, rootNode, instanceLocation, shouldValidateSchema));
     }
 
     public Schema getSchema() {

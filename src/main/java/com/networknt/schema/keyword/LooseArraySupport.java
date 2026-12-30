@@ -66,6 +66,13 @@ final class LooseArraySupport {
                         && node.asString(null) == null) {
                     continue;
                 }
+                // Integral NUMBER nodes count as integers only under Draft 6 or later.
+                // An unversioned dialect does not establish that version-dependent rule.
+                if (schemaType == JsonType.INTEGER && valueType == JsonType.NUMBER
+                        && node.canConvertToExactIntegral()
+                        && schemaContext.getDialect().getSpecificationVersion() == null) {
+                    continue;
+                }
                 if (JsonNodeTypes.equalsToSchemaType(node, schemaType, parentSchema,
                         schemaContext, executionContext)) {
                     return false;
