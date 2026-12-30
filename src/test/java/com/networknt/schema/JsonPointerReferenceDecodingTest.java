@@ -9,6 +9,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import tools.jackson.databind.JsonNode;
+
 class JsonPointerReferenceDecodingTest {
     private static final String DEFINITIONS = """
             {"a":{"$defs":{"b":{"type":"integer"}}},
@@ -155,6 +157,24 @@ class JsonPointerReferenceDecodingTest {
         Schema schema = registry().getSchema("{\"$id\":\"/$defs\","
                 + "\"$defs\":{\"b\":{\"type\":\"integer\"}}}");
         assertSame(schema.getSchemaNode().at("/$defs/b"), schema.getRefSchemaNode("/$defs/b"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "/schema", "/schema#", "/" })
+    void rootRelativeDocumentReferencesTakePrecedenceOverBarePointers(String id) {
+        Schema schema = registry().getSchema("{\"$id\":\"" + id + "\","
+                + "\"$defs\":{\"b\":{\"type\":\"string\"}}}");
+        String documentId = id.endsWith("#") ? id.substring(0, id.length() - 1) : id;
+        JsonNode root = schema.getSchemaNode();
+        JsonNode definition = root.at("/$defs/b");
+
+        assertAll(
+                () -> assertSame(root, schema.getRefSchemaNode(documentId)),
+                () -> assertSame(root, schema.getRefSchemaNode(documentId + "#")),
+                () -> assertSame(definition, schema.getRefSchemaNode(documentId + "#/$defs/b")),
+                () -> assertSame(definition, schema.getRefSchemaNode(documentId + "#%2F$defs%2Fb")),
+                () -> assertSame(definition, schema.getRefSchemaNode("#/$defs/b")),
+                () -> assertSame(definition, schema.getRefSchemaNode("/$defs/b")));
     }
 
     @ParameterizedTest

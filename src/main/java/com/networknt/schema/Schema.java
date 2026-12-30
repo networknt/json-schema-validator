@@ -309,20 +309,22 @@ public class Schema implements Validator {
         JsonNode node = schema.getSchemaNode();
 
         String jsonPointer = ref;
-        boolean barePointer = ref.startsWith("/");
         String id = schema.getId();
-        if (!barePointer && !ref.startsWith("#") && id != null) {
+        if (!ref.startsWith("#") && id != null) {
             // An empty fragment in the ID is not part of the document URI.
             String documentId = id.endsWith("#") ? id.substring(0, id.length() - 1) : id;
             if (!documentId.isEmpty() && ref.startsWith(documentId)) {
                 int boundary = documentId.length();
-                if (ref.length() > boundary && ref.charAt(boundary) != '#') {
+                if (ref.length() == boundary || ref.charAt(boundary) == '#') {
+                    // A document match takes precedence over a bare pointer, including relative IDs.
+                    jsonPointer = ref.substring(boundary);
+                } else if (!ref.startsWith("/")) {
                     // A shared URI prefix alone does not identify the same document.
                     return null;
                 }
-                jsonPointer = ref.substring(boundary);
             }
         }
+        boolean barePointer = jsonPointer.startsWith("/");
         boolean fragment = jsonPointer.startsWith("#");
         if (fragment) {
             jsonPointer = jsonPointer.substring(1);
