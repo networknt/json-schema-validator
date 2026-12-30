@@ -185,4 +185,54 @@ class JsonPointerReferenceDecodingTest {
         assertSame(schema.getSchemaNode(), schema.getRefSchemaNode("https://e.com/a#"));
         assertSame(schema.getSchemaNode(), schema.getRefSchemaNode("#"));
     }
+
+    @ParameterizedTest
+    @CsvSource({
+            "/other/~user#/$defs/b, https://e.com/other/~user",
+            "//e.com/other/~user#/$defs/b, https://e.com/other/~user",
+            "/other/%FF#/$defs/b, https://e.com/other/%FF",
+            "/other/~user#%2F$defs%2Fb, https://e.com/other/~user" })
+    void rootRelativeUriPathsAreNotDecodedAsPointers(String ref, String externalUri) {
+        SchemaRegistry registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
+                builder -> builder.resourceLoaders(loaders -> loaders.resources(Collections.singletonMap(
+                        externalUri, "{\"$defs\":{\"b\":{\"type\":\"integer\"}}}"))));
+        Schema schema = registry.getSchema("{\"$id\":\"https://e.com/~user\",\"$ref\":\"" + ref + "\","
+                + "\"$defs\":{\"b\":{\"title\":\"local\"},\"x#y\":{\"title\":\"hash\"}}}");
+        assertTrue(schema.validate("1", InputFormat.JSON).isEmpty());
+        assertEquals(1, schema.validate("\"text\"", InputFormat.JSON).size());
+        assertNull(schema.getRefSchemaNode(ref));
+        assertSame(schema.getSchemaNode().at("/$defs/b"), schema.getRefSchemaNode("/$defs/b"));
+        assertSame(schema.getSchemaNode().at("/$defs/x#y"), schema.getRefSchemaNode("/$defs/x#y"));
+        assertThrows(InvalidSchemaRefException.class, () -> schema.getRefSchemaNode("#/$defs/~user"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "/other/~user#anchor", "/other/%FF#", "/other/~user#/%FF", "//e.com/~user#anchor" })
+    void ambiguousRootRelativeUriWithoutLocalPointerReturnsNull(String ref) {
+        Schema schema = registry().getSchema("{\"$id\":\"https://e.com/~user\"}");
+        assertNull(schema.getRefSchemaNode(ref));
+    }
+
+    @Test
+    void ambiguousHashInLocalPointerStillSupportsNestedAndEncodedKeys() {
+        Schema schema = registry().getSchema("{\"$id\":\"https://e.com/a\",\"$defs\":{"
+                + "\"x#y\":{\"title\":\"hash\"},\"x#\":{\"$defs\":{\"b\":{\"title\":\"nested\"}}},"
+                + "\"x~y#z\":{\"title\":\"tilde and hash\"}}}");
+        assertSame(schema.getSchemaNode().at("/$defs/x#y"), schema.getRefSchemaNode("/$defs/x#y"));
+        assertSame(schema.getSchemaNode().at("/$defs/x#/$defs/b"), schema.getRefSchemaNode("/$defs/x#/$defs/b"));
+        assertSame(schema.getSchemaNode().at("/$defs/x#y"), schema.getRefSchemaNode("/$defs/x%23y"));
+        assertSame(schema.getSchemaNode().at("/$defs/x~0y#z"), schema.getRefSchemaNode("/$defs/x~0y#z"));
+        assertThrows(InvalidSchemaRefException.class, () -> schema.getRefSchemaNode("/$defs/x~y#z"));
+        assertThrows(InvalidSchemaRefException.class, () -> schema.getRefSchemaNode("#/$defs/x~y#z"));
+    }
+
+    @Test
+    void literalHashInBarePointerPreservesLegacyDocumentFallback() {
+        String uri = "https://example.com/legacy-hash";
+        SchemaRegistry registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_4,
+                builder -> builder.resourceLoaders(loaders -> loaders.resources(Collections.singletonMap(
+                        uri, "{\"id\":\"" + uri + "\",\"definitions\":{\"x#y\":{\"title\":\"remote hash\"}}}"))));
+        Schema schema = registry.getSchema("{\"id\":\"" + uri + "\"}");
+        assertEquals("remote hash", schema.getRefSchemaNode("/definitions/x#y").get("title").asString());
+    }
 }

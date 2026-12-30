@@ -20,6 +20,8 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -325,6 +327,13 @@ public class Schema implements Validator {
             }
         }
         boolean barePointer = jsonPointer.startsWith("/");
+        if (barePointer && jsonPointer.indexOf('#') >= 0 && !matchesLocalPointer(node, jsonPointer)) {
+            // A slash-leading URI reference to another document is ambiguous with a
+            // bare pointer containing a literal '#'. Only apply pointer rules if
+            // the entire string identifies a node in this document. Retain the
+            // historical Draft 4 id-based lookup for a missing local node.
+            return handleNullNode(ref, schema);
+        }
         boolean fragment = jsonPointer.startsWith("#");
         if (fragment) {
             jsonPointer = jsonPointer.substring(1);
@@ -345,6 +354,19 @@ public class Schema implements Validator {
             }
         }
         return node;
+    }
+
+    private static boolean matchesLocalPointer(JsonNode node, String ref) {
+        // This is only an ambiguity check. The actual lookup below still uses the
+        // strict decoder, so a malformed local pointer cannot select a node.
+        try {
+            String pointer = URLDecoder.decode(ref.replace("+", "%2B"), StandardCharsets.UTF_8);
+            return !node.at(pointer).isMissingNode();
+        } catch (IllegalArgumentException e) {
+            // A literal malformed percent escape might name a local key; in that
+            // case let the strict decoder report it rather than treating it as a URI.
+            return !node.at(ref).isMissingNode();
+        }
     }
 
     public Schema getRefSchema(NodePath fragment) {
