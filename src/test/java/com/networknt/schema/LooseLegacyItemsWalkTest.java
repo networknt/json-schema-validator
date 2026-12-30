@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -37,6 +38,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import com.networknt.schema.annotation.Annotation;
 import com.networknt.schema.dialect.Dialects;
+import com.networknt.schema.keyword.KeywordValidator;
 import com.networknt.schema.path.NodePath;
 import com.networknt.schema.path.PathType;
 import com.networknt.schema.serialization.JsonMapperFactory;
@@ -598,5 +600,272 @@ class LooseLegacyItemsWalkTest {
         assertEquals(1, result.getErrors().size());
         assertEquals("/b/0", result.getErrors().get(0).getInstanceLocation().toString());
         assertEquals(result.getErrors(), callbackErrors);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void recursiveSingletonsAcrossReloadedDocuments(boolean cache) {
+        String a = "https://example.com/a";
+        String b = "https://example.com/b";
+        for (boolean explicitIds : new boolean[] { false, true }) {
+            String first = (explicitIds ? "{\"$id\":\"" + a + "\"," : "{")
+                    + "\"items\":{\"$ref\":\"" + b + "\"}}";
+            String second = (explicitIds ? "{\"$id\":\"" + b + "\"," : "{")
+                    + "\"items\":{\"$ref\":\"" + a + "\"}}";
+            SchemaRegistry registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7,
+                    builder -> builder.schemaCacheEnabled(cache)
+                            .schemaRegistryConfig(SchemaRegistryConfig.builder().typeLoose(true)
+                                    .preloadSchema(false).build())
+                            .resourceLoaders(loaders -> loaders.resources(Map.of(a, first, b, second))));
+            Schema schema = registry.getSchema(SchemaLocation.of(a));
+            for (String input : List.of("5", "true", "null", "[5,5]")) {
+                assertTrue(schema.validate(input, InputFormat.JSON).isEmpty());
+                assertTrue(schema.walk(input, InputFormat.JSON, true).getErrors().isEmpty());
+            }
+        }
+    }
+
+    @Test
+    void recursiveSingletonsAcrossReloadedFragmentTargets() {
+        String a = "https://example.com/a";
+        String b = "https://example.com/b";
+        SchemaRegistry registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7,
+                builder -> builder.schemaCacheEnabled(false)
+                        .schemaRegistryConfig(SchemaRegistryConfig.builder().typeLoose(true)
+                                .preloadSchema(false).build())
+                        .resourceLoaders(loaders -> loaders.resources(Map.of(
+                                a, "{\"definitions\":{\"loop\":{\"items\":{\"$ref\":\"" + b + "#/definitions/loop\"}}}}",
+                                b, "{\"definitions\":{\"loop\":{\"items\":{\"$ref\":\"" + a + "#/definitions/loop\"}}}}"))));
+        Schema schema = registry.getSchema(SchemaLocation.of(a + "#/definitions/loop"));
+        assertTrue(schema.validate("5", InputFormat.JSON).isEmpty());
+        assertTrue(schema.walk("5", InputFormat.JSON, true).getErrors().isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void identicalAnonymousSchemasRemainIndependentDuringSingletonDescent(boolean sharedNode) {
+        SchemaRegistry registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7,
+                builder -> builder.schemaRegistryConfig(SchemaRegistryConfig.builder().typeLoose(true).build()));
+        String text = "{\"items\":{\"type\":\"string\"}}";
+        Schema outer = registry.getSchema(text);
+        Schema independent = sharedNode ? registry.getSchema(outer.getSchemaNode()) : registry.getSchema(text);
+        assertEquals(outer.getSchemaLocation(), independent.getSchemaLocation());
+        assertEquals(outer.getSchemaNode(), independent.getSchemaNode());
+        Result result = outer.walk("5", InputFormat.JSON, true,
+                context -> context.walkConfig(config -> config.itemWalkHandler(ItemWalkHandler.builder()
+                        .itemWalkListener(new WalkListener() {
+                            @Override
+                            public WalkFlow onWalkStart(WalkEvent event) {
+                                independent.validate(event.getExecutionContext(), event.getInstanceNode(),
+                                        event.getRootNode(), event.getInstanceLocation());
+                                return WalkFlow.CONTINUE;
+                            }
+
+                            @Override
+                            public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                            }
+                        }).build())));
+        assertEquals(List.of("/0/0", "/0"), result.getErrors().stream()
+                .map(error -> error.getInstanceLocation().toString()).toList());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 0, 1, 2 })
+    void failFastDuringStartCompletesOnlyStartedListeners(int failingListener) {
+        Schema schema = schema(SpecificationVersion.DRAFT_7, true, "{\"items\":{}}");
+        Schema assertion = schema(SpecificationVersion.DRAFT_7, true, "{\"const\":2}");
+        List<String> calls = new ArrayList<>();
+        ItemWalkHandler.Builder handler = ItemWalkHandler.builder();
+        for (int i = 0; i < 3; i++) {
+            int index = i;
+            handler.itemWalkListener(new WalkListener() {
+                @Override
+                public WalkFlow onWalkStart(WalkEvent event) {
+                    calls.add("start " + index);
+                    if (index == failingListener) {
+                        assertion.validate(event.getExecutionContext(), event.getInstanceNode(),
+                                event.getRootNode(), event.getInstanceLocation());
+                    }
+                    return WalkFlow.CONTINUE;
+                }
+
+                @Override
+                public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                    calls.add("end " + index);
+                    assertEquals("const", errors.get(0).getKeyword());
+                }
+            });
+        }
+        Result result = schema.walk("5", InputFormat.JSON, true, context -> {
+            context.executionConfig(config -> config.failFast(true));
+            context.walkConfig(config -> config.itemWalkHandler(handler.build()));
+        });
+        List<String> expected = new ArrayList<>();
+        for (int i = 0; i <= failingListener; i++) {
+            expected.add("start " + i);
+        }
+        for (int i = 0; i <= failingListener; i++) {
+            expected.add("end " + i);
+        }
+        assertEquals(expected, calls);
+        assertEquals(1, result.getErrors().size());
+        assertEquals("const", result.getErrors().get(0).getKeyword());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void failFastDuringEndPreservesFirstFailureAndCompletesOtherListeners(boolean invalidItem) {
+        Schema schema = schema(SpecificationVersion.DRAFT_7, true,
+                invalidItem ? "{\"items\":{\"type\":\"string\"}}" : "{\"items\":{}}");
+        Schema assertion = schema(SpecificationVersion.DRAFT_7, true, "{\"const\":2}");
+        List<String> calls = new ArrayList<>();
+        List<String> lastErrors = new ArrayList<>();
+        ItemWalkHandler handler = ItemWalkHandler.builder()
+                .itemWalkListener(new WalkListener() {
+                    @Override
+                    public WalkFlow onWalkStart(WalkEvent event) {
+                        calls.add("start 0");
+                        return WalkFlow.CONTINUE;
+                    }
+
+                    @Override
+                    public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                        calls.add("end 0");
+                        assertion.validate(event.getExecutionContext(), event.getInstanceNode(),
+                                event.getRootNode(), event.getInstanceLocation());
+                    }
+                })
+                .itemWalkListener(new WalkListener() {
+                    @Override
+                    public WalkFlow onWalkStart(WalkEvent event) {
+                        calls.add("start 1");
+                        return WalkFlow.CONTINUE;
+                    }
+
+                    @Override
+                    public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                        calls.add("end 1");
+                        lastErrors.addAll(errors.stream().map(Error::getKeyword).toList());
+                    }
+                }).build();
+        Result result = schema.walk("[1]", InputFormat.JSON, true, context -> {
+            context.executionConfig(config -> config.failFast(true));
+            context.walkConfig(config -> config.itemWalkHandler(handler));
+        });
+        String first = invalidItem ? "type" : "const";
+        assertEquals(List.of("start 0", "start 1", "end 0", "end 1"), calls);
+        assertEquals(List.of(first), lastErrors);
+        assertEquals(1, result.getErrors().size());
+        assertEquals(first, result.getErrors().get(0).getKeyword());
+    }
+
+    @Test
+    void nestedItemStartFailureKeepsOuterAndInnerListenerCountsSeparate() {
+        Schema schema = schema(SpecificationVersion.DRAFT_7, true,
+                "{\"items\":{\"items\":{}}}");
+        Schema assertion = schema(SpecificationVersion.DRAFT_7, true, "{\"const\":2}");
+        List<String> calls = new ArrayList<>();
+        ItemWalkHandler.Builder handler = ItemWalkHandler.builder();
+        for (int i = 0; i < 2; i++) {
+            int index = i;
+            handler.itemWalkListener(new WalkListener() {
+                @Override
+                public WalkFlow onWalkStart(WalkEvent event) {
+                    String path = event.getInstanceLocation().toString();
+                    calls.add("start " + index + " " + path);
+                    if (index == 0 && "/0/0".equals(path)) {
+                        assertion.validate(event.getExecutionContext(), event.getInstanceNode(),
+                                event.getRootNode(), event.getInstanceLocation());
+                    }
+                    return WalkFlow.CONTINUE;
+                }
+
+                @Override
+                public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                    calls.add("end " + index + " " + event.getInstanceLocation());
+                    assertEquals("const", errors.get(0).getKeyword());
+                }
+            });
+        }
+        ItemWalkHandler shared = handler.build();
+        for (int iteration = 0; iteration < 2; iteration++) {
+            calls.clear();
+            Result result = schema.walk("5", InputFormat.JSON, true, context -> {
+                context.executionConfig(config -> config.failFast(true));
+                context.walkConfig(config -> config.itemWalkHandler(shared));
+            });
+            assertEquals(List.of("start 0 /0", "start 1 /0", "start 0 /0/0",
+                    "end 0 /0/0", "end 0 /0", "end 1 /0"), calls);
+            assertEquals(1, result.getErrors().size());
+            assertEquals("/0/0", result.getErrors().get(0).getInstanceLocation().toString());
+        }
+    }
+
+    @Test
+    void customItemHandlerOverridesRemainInUse() {
+        Schema schema = schema(SpecificationVersion.DRAFT_7, true, "{\"items\":{\"type\":\"string\"}}");
+        Schema assertion = schema(SpecificationVersion.DRAFT_7, true, "{\"const\":2}");
+        List<String> calls = new ArrayList<>();
+        ItemWalkHandler handler = new ItemWalkHandler(List.of()) {
+            @Override
+            public boolean preWalk(ExecutionContext context, String keyword, JsonNode node, JsonNode root,
+                    NodePath path, Schema child, KeywordValidator validator) {
+                calls.add("start");
+                return true;
+            }
+
+            @Override
+            public void postWalk(ExecutionContext context, String keyword, JsonNode node, JsonNode root,
+                    NodePath path, Schema child, KeywordValidator validator, List<Error> errors) {
+                calls.add("end");
+                assertion.validate(context, node, root, path);
+            }
+        };
+        Result result = schema.walk("[1]", InputFormat.JSON, true, context -> {
+            context.executionConfig(config -> config.failFast(true));
+            context.walkConfig(config -> config.itemWalkHandler(handler));
+        });
+        assertEquals(List.of("start", "end"), calls);
+        assertEquals(1, result.getErrors().size());
+        assertEquals("type", result.getErrors().get(0).getKeyword());
+    }
+
+    @Test
+    void itemHandlerWithNoListenerListStillWorks() {
+        Schema schema = schema(SpecificationVersion.DRAFT_7, true, "{\"items\":{}}");
+        assertTrue(schema.walk("5", InputFormat.JSON, true, context -> context.walkConfig(
+                config -> config.itemWalkHandler(new ItemWalkHandler(null)))).getErrors().isEmpty());
+    }
+
+    @Test
+    void abortSkipsUnstartedItemListeners() {
+        Schema schema = schema(SpecificationVersion.DRAFT_7, true, "{\"items\":false}");
+        List<String> calls = new ArrayList<>();
+        ItemWalkHandler handler = ItemWalkHandler.builder().itemWalkListener(new WalkListener() {
+            @Override
+            public WalkFlow onWalkStart(WalkEvent event) {
+                calls.add("start 0");
+                return WalkFlow.ABORT;
+            }
+
+            @Override
+            public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                calls.add("end 0");
+            }
+        }).itemWalkListener(new WalkListener() {
+            @Override
+            public WalkFlow onWalkStart(WalkEvent event) {
+                calls.add("start 1");
+                return WalkFlow.CONTINUE;
+            }
+
+            @Override
+            public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                calls.add("end 1");
+            }
+        }).build();
+        assertTrue(schema.walk("5", InputFormat.JSON, true,
+                context -> context.walkConfig(config -> config.itemWalkHandler(handler))).getErrors().isEmpty());
+        assertEquals(List.of("start 0", "end 0"), calls);
     }
 }

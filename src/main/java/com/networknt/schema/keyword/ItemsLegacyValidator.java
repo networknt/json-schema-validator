@@ -35,6 +35,7 @@ import com.networknt.schema.SpecificationVersion;
 import com.networknt.schema.annotation.Annotation;
 import com.networknt.schema.path.NodePath;
 import com.networknt.schema.utils.SchemaRefs;
+import com.networknt.schema.walk.ItemWalkHandler;
 import com.networknt.schema.walk.WalkHandler;
 
 /**
@@ -432,7 +433,7 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
             executionContext.evaluationPathAddLast(keyword);
         }
         try {
-            WalkHandler handler = executionContext.getWalkConfig().getItemWalkHandler();
+            WalkHandler handler = ItemWalkHandler.forItem(executionContext.getWalkConfig().getItemWalkHandler());
             int currentErrors = executionContext.getErrors().size();
             List<Error> itemErrors;
             FailFastAssertionException failure = null;
@@ -454,7 +455,16 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
                     itemErrors.add(e.getError());
                 }
             }
-            handler.postWalk(executionContext, keyword, node, rootNode, instanceLocation, walkSchema, this, itemErrors);
+            try {
+                handler.postWalk(executionContext, keyword, node, rootNode, instanceLocation, walkSchema, this, itemErrors);
+            } catch (FailFastAssertionException e) {
+                if (failure == null) {
+                    throw e;
+                }
+                if (failure != e) {
+                    failure.addSuppressed(e);
+                }
+            }
             if (failure != null) {
                 throw failure;
             }

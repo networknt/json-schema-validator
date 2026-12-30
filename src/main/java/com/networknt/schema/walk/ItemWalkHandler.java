@@ -18,6 +18,7 @@ package com.networknt.schema.walk;
 
 import tools.jackson.databind.JsonNode;
 import com.networknt.schema.ExecutionContext;
+import com.networknt.schema.FailFastAssertionException;
 import com.networknt.schema.Schema;
 import com.networknt.schema.keyword.KeywordValidator;
 import com.networknt.schema.path.NodePath;
@@ -54,6 +55,74 @@ public class ItemWalkHandler extends AbstractWalkHandler {
         runPostWalkListeners(itemWalkListeners, walkEvent, errors);
     }
     
+    /**
+     * Creates state local to one item visit. The standard handler is shared across
+     * executions, so the number of started listeners must not be stored on it.
+     * Custom handlers (including subclasses) retain their own pre/post contract.
+     *
+     * @param handler configured item walk handler
+     * @return handler for the current visit
+     */
+    public static WalkHandler forItem(WalkHandler handler) {
+        if (handler.getClass() != ItemWalkHandler.class) {
+            return handler;
+        }
+        ItemWalkHandler standard = (ItemWalkHandler) handler;
+        if (standard.itemWalkListeners == null || standard.itemWalkListeners.isEmpty()) {
+            return handler;
+        }
+        return new WalkHandler() {
+            private int started;
+
+            @Override
+            public boolean preWalk(ExecutionContext executionContext, String keyword, JsonNode instanceNode,
+                    JsonNode rootNode, NodePath instanceLocation, Schema schema, KeywordValidator validator) {
+                WalkEvent event = standard.constructWalkEvent(executionContext, keyword, instanceNode,
+                        rootNode, instanceLocation, schema, validator);
+                boolean execute = true;
+                for (WalkListener listener : standard.itemWalkListeners) {
+                    // Count even the listener whose start callback throws.
+                    started++;
+                    WalkFlow flow = listener.onWalkStart(event);
+                    if (WalkFlow.ABORT.equals(flow)) {
+                        return false;
+                    }
+                    if (WalkFlow.SKIP.equals(flow)) {
+                        execute = false;
+                    }
+                }
+                return execute;
+            }
+
+            @Override
+            public void postWalk(ExecutionContext executionContext, String keyword, JsonNode instanceNode,
+                    JsonNode rootNode, NodePath instanceLocation, Schema schema, KeywordValidator validator,
+                    List<Error> errors) {
+                WalkEvent event = standard.constructWalkEvent(executionContext, keyword, instanceNode,
+                        rootNode, instanceLocation, schema, validator);
+                FailFastAssertionException failure = null;
+                for (int i = 0; i < started; i++) {
+                    // A nested assertion may append to the backing error list and
+                    // invalidate its subList. Retain the item diagnostics for later listeners.
+                    List<Error> before = i + 1 < started && !errors.isEmpty() ? new ArrayList<>(errors) : null;
+                    try {
+                        standard.itemWalkListeners.get(i).onWalkEnd(event, errors);
+                    } catch (FailFastAssertionException e) {
+                        if (failure == null) {
+                            failure = e;
+                        } else if (failure != e) {
+                            failure.addSuppressed(e);
+                        }
+                        errors = before != null ? before : new ArrayList<>(failure.getErrors());
+                    }
+                }
+                if (failure != null) {
+                    throw failure;
+                }
+            }
+        };
+    }
+
     public static Builder builder() {
         return new Builder();
     }

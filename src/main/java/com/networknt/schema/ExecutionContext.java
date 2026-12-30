@@ -364,9 +364,8 @@ public class ExecutionContext {
         for (SingletonFrame frame = singletonFrame; frame != null; frame = frame.parent) {
             // Jackson can share the same scalar node between distinct instance locations.
             if (frame.node == node && frame.rootNode == rootNode
-                    && frame.schema.getSchemaNode() == schema.getSchemaNode()
-                    && frame.schema.getSchemaLocation().equals(schema.getSchemaLocation())
-                    && (frame.instanceLocation.equals(instanceLocation) || frame.containsItem(instanceLocation))) {
+                    && (frame.instanceLocation.equals(instanceLocation) || frame.containsItem(instanceLocation))
+                    && sameSingletonSchema(frame.schema, schema)) {
                 return;
             }
         }
@@ -377,6 +376,31 @@ public class ExecutionContext {
         } finally {
             singletonFrame = parent;
         }
+    }
+
+    private static boolean sameSingletonSchema(Schema first, Schema second) {
+        if (first == second) {
+            return true;
+        }
+        SchemaLocation location = first.getSchemaLocation();
+        SchemaContext a = first.getSchemaContext();
+        SchemaContext b = second.getSchemaContext();
+        if (!location.equals(second.getSchemaLocation())
+                || a.getSchemaRegistry() != b.getSchemaRegistry() || a.getDialect() != b.getDialect()) {
+            return false;
+        }
+        // Copies within one document can share their schema node. Separate anonymous
+        // documents must not compare equal merely because they have the same location.
+        if (a.getSchemaResources() == b.getSchemaResources() && first.getSchemaNode() == second.getSchemaNode()) {
+            return true;
+        }
+        // Without registry caching, a reference may reload the same identified resource.
+        // Compare its content as well as its location, since callers can load different
+        // schemas at the same location. An empty IRI is not a resource identifier.
+        AbsoluteIri iri = location.getAbsoluteIri();
+        return iri != null && !iri.toString().isEmpty()
+                && first.getSchemaNode().equals(second.getSchemaNode())
+                && first.findSchemaResourceRoot().getSchemaNode().equals(second.findSchemaResourceRoot().getSchemaNode());
     }
 
     // Only active, non-validating walks participate. A sibling reference is free
