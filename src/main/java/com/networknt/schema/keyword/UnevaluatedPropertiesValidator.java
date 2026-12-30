@@ -16,10 +16,11 @@
 
 package com.networknt.schema.keyword;
 
+import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map.Entry;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -50,6 +51,20 @@ public class UnevaluatedPropertiesValidator extends BaseKeywordValidator {
 
     @Override
     public void validate(ExecutionContext executionContext, JsonNode node, JsonNode rootNode, NodePath instanceLocation) {
+        evaluate(executionContext, node, rootNode, instanceLocation, false);
+    }
+
+    @Override
+    public void walk(ExecutionContext executionContext, JsonNode node, JsonNode rootNode, NodePath instanceLocation,
+            boolean shouldValidateSchema) {
+        // The set of unevaluated properties depends on successful validation annotations.
+        if (shouldValidateSchema && node != null) {
+            evaluate(executionContext, node, rootNode, instanceLocation, true);
+        }
+    }
+
+    private void evaluate(ExecutionContext executionContext, JsonNode node, JsonNode rootNode,
+            NodePath instanceLocation, boolean walk) {
         if (!node.isObject()) {
             return;
         }
@@ -122,19 +137,26 @@ public class UnevaluatedPropertiesValidator extends BaseKeywordValidator {
             }
         }
 
-        for (Iterator<String> it = node.propertyNames().iterator(); it.hasNext();) {
-            String fieldName = it.next();
+        // Only child walks can invoke listeners that modify the object.
+        boolean rejectUnevaluated = this.schemaNode.isBoolean() && !this.schemaNode.booleanValue();
+        Set<Entry<String, JsonNode>> fields = node.properties();
+        for (Entry<String, JsonNode> field : walk && !rejectUnevaluated ? new ArrayList<>(fields) : fields) {
+            String fieldName = field.getKey();
             if (!existingEvaluatedProperties.contains(fieldName)) {
                 evaluatedProperties.add(fieldName);
-                if (this.schemaNode.isBoolean() && this.schemaNode.booleanValue() == false) {
+                if (rejectUnevaluated) {
                     // All fails as "unevaluatedProperties: false"
                     executionContext.addError(error().instanceNode(node).instanceLocation(instanceLocation).property(fieldName)
                             .evaluationPath(executionContext.getEvaluationPath()).arguments(fieldName).locale(executionContext.getExecutionConfig().getLocale())
                             .build());
                 } else {
                     // Schema errors will be reported as is
-                    this.schema.validate(executionContext, node.get(fieldName), node,
-                            instanceLocation.append(fieldName));
+                    NodePath path = instanceLocation.append(fieldName);
+                    if (walk) {
+                        this.schema.walk(executionContext, field.getValue(), rootNode, path, true);
+                    } else {
+                        this.schema.validate(executionContext, field.getValue(), rootNode, path);
+                    }
                 }
             }
         }
