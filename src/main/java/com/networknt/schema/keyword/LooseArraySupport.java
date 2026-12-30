@@ -37,8 +37,8 @@ final class LooseArraySupport {
             return false;
         }
         JsonNode type = parentSchema.getSchemaNode().get("type");
-        if (type == null) {
-            // Preserve the existing behaviour of these keywords without an explicit type.
+        if (type == null || parentSchema.getValidators().stream().noneMatch(TypeValidator.class::isInstance)) {
+            // Without a type assertion (including dialects without validation), keep existing loose behaviour.
             return true;
         }
         boolean includesArray = false;

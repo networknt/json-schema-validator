@@ -33,6 +33,7 @@ import com.networknt.schema.dialect.Dialect;
 import com.networknt.schema.dialect.Dialects;
 import com.networknt.schema.keyword.NonValidationKeyword;
 import com.networknt.schema.serialization.JsonMapperFactory;
+import com.networknt.schema.vocabulary.Vocabulary;
 
 class LooseArrayTypeApplicabilityTest {
     private static Schema schema(SpecificationVersion version, boolean loose, String text) {
@@ -169,5 +170,22 @@ class LooseArrayTypeApplicabilityTest {
                 .getSchema("{\"type\":\"array\",\"nullable\":true,\"minItems\":2}");
         assertTrue(schema.validate("null", InputFormat.JSON).isEmpty());
         assertTrue(schema.walk("null", InputFormat.JSON, true).getErrors().isEmpty());
+    }
+    @Test
+    void annotationOnlyTypeDoesNotSuppressLegacyItems() {
+        Dialect dialect = Dialect.builder(Dialects.getDraft201909())
+                .vocabularies(vocabularies -> vocabularies.remove(Vocabulary.DRAFT_2019_09_VALIDATION.getId()))
+                .build();
+        SchemaRegistry registry = SchemaRegistry.withDialect(dialect, builder -> builder.schemaRegistryConfig(
+                SchemaRegistryConfig.builder().typeLoose(true).build()));
+        for (String type : new String[] { "\"string\"", "[\"array\",\"integer\"]" }) {
+            Schema schema = registry.getSchema("{\"type\":" + type + ",\"items\":false}");
+            for (String input : new String[] { "5", "[5]" }) {
+                List<Error> validation = schema.validate(input, InputFormat.JSON);
+                assertEquals(1, validation.size());
+                assertEquals("false", validation.get(0).getKeyword());
+                assertEquals(validation, schema.walk(input, InputFormat.JSON, true).getErrors());
+            }
+        }
     }
 }

@@ -29,11 +29,15 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import tools.jackson.databind.JsonNode;
 import com.networknt.schema.annotation.Annotation;
 import com.networknt.schema.dialect.Dialects;
+import com.networknt.schema.path.NodePath;
+import com.networknt.schema.path.PathType;
 import com.networknt.schema.serialization.JsonMapperFactory;
 import com.networknt.schema.walk.ApplyDefaultsStrategy;
 import com.networknt.schema.walk.ItemWalkHandler;
@@ -331,5 +335,108 @@ class LooseLegacyItemsWalkTest {
         assertEquals("/1", events.get(1).getInstanceLocation().toString());
         assertNull(events.get(0).getInstanceNode());
         assertNull(events.get(1).getInstanceNode());
+    }
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void independentWalkInItemListenerRetainsDefaults(boolean formatted) {
+        Schema outer = schema(SpecificationVersion.DRAFT_7, true,
+                "{\"items\":{\"properties\":{\"outerDefault\":{\"default\":2}}}}");
+        Schema independent = schema(SpecificationVersion.DRAFT_7, true,
+                "{\"properties\":{\"requiredDefault\":{\"default\":1}},\"required\":[\"requiredDefault\"]}");
+        ApplyDefaultsStrategy defaults = new ApplyDefaultsStrategy(true, true, true);
+        for (String input : new String[] { "{}", "[{}]" }) {
+            JsonNode instance = JsonMapperFactory.getInstance().readTree(input);
+            JsonNode separate = JsonMapperFactory.getInstance().readTree("{}");
+            WalkListener listener = new WalkListener() {
+                @Override
+                public WalkFlow onWalkStart(WalkEvent event) {
+                    ExecutionContext context = event.getExecutionContext();
+                    if (formatted) {
+                        assertTrue(independent.walk(context, separate, true).getErrors().isEmpty());
+                    } else {
+                        independent.walk(context, separate, separate, new NodePath(PathType.JSON_POINTER), true);
+                    }
+                    assertEquals(1, separate.get("requiredDefault").intValue());
+                    assertSame(defaults, context.getWalkConfig().getApplyDefaultsStrategy());
+                    return WalkFlow.CONTINUE;
+                }
+
+                @Override
+                public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                    assertTrue(errors.isEmpty());
+                }
+            };
+            WalkConfig config = WalkConfig.builder().applyDefaultsStrategy(defaults)
+                    .itemWalkHandler(ItemWalkHandler.builder().itemWalkListener(listener).build()).build();
+            Result result = outer.walk(instance, true, context -> context.setWalkConfig(config));
+            assertTrue(result.getErrors().isEmpty(), result.getErrors().toString());
+            assertEquals(1, separate.get("requiredDefault").intValue());
+            if (instance.isArray()) {
+                assertEquals(2, instance.get(0).get("outerDefault").intValue());
+            } else {
+                assertEquals(JsonMapperFactory.getInstance().readTree("{}"), instance);
+            }
+            assertSame(config, result.getExecutionContext().getWalkConfig());
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = SpecificationVersion.class, names = { "DRAFT_4", "DRAFT_7" })
+    void booleanAdditionalItemsInvokesItemListenersAndHonorsSkip(SpecificationVersion version) {
+        for (String additional : new String[] { "true", "false" }) {
+            for (String input : new String[] { "5", "[1,2]" }) {
+                boolean singleton = input.equals("5");
+                Schema schema = schema(version, true,
+                        "{\"items\":" + (singleton ? "[]" : "[{}]") + ",\"additionalItems\":" + additional + "}");
+                JsonNode node = JsonMapperFactory.getInstance().readTree(input);
+                int index = singleton ? 0 : 1;
+                for (boolean skip : new boolean[] { false, true }) {
+                    List<WalkEvent> starts = new ArrayList<>();
+                    List<WalkEvent> ends = new ArrayList<>();
+                    List<Error> listenerErrors = new ArrayList<>();
+                    WalkListener listener = new WalkListener() {
+                        @Override
+                        public WalkFlow onWalkStart(WalkEvent event) {
+                            if ("additionalItems".equals(event.getKeyword())) {
+                                starts.add(event);
+                                return skip ? WalkFlow.SKIP : WalkFlow.CONTINUE;
+                            }
+                            return WalkFlow.CONTINUE;
+                        }
+
+                        @Override
+                        public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                            if ("additionalItems".equals(event.getKeyword())) {
+                                ends.add(event);
+                                listenerErrors.addAll(errors);
+                            }
+                        }
+                    };
+                    Result result = schema.walk(node, true, context -> context.walkConfig(config ->
+                            config.itemWalkHandler(ItemWalkHandler.builder().itemWalkListener(listener).build())));
+                    assertEquals(1, starts.size());
+                    assertEquals(1, ends.size());
+                    for (WalkEvent event : List.of(starts.get(0), ends.get(0))) {
+                        assertEquals("/" + index, event.getInstanceLocation().toString());
+                        assertEquals("/additionalItems", event.getEvaluationPath().toString());
+                        assertSame(node, event.getRootNode());
+                        assertSame(singleton ? node : node.get(index), event.getInstanceNode());
+                        JsonNode eventSchema = event.getSchema().getSchemaNode();
+                        if (version == SpecificationVersion.DRAFT_4) {
+                            assertTrue(eventSchema.isObject());
+                            assertEquals(additional.equals("false"), eventSchema.has("not"));
+                        } else {
+                            assertEquals(Boolean.parseBoolean(additional), eventSchema.booleanValue());
+                        }
+                    }
+                    int expectedErrors = skip || additional.equals("true") ? 0 : 1;
+                    assertEquals(expectedErrors, result.getErrors().size());
+                    assertEquals(result.getErrors(), listenerErrors);
+                    if (expectedErrors == 1) {
+                        assertSame(node, listenerErrors.get(0).getInstanceNode());
+                    }
+                }
+            }
+        }
     }
 }

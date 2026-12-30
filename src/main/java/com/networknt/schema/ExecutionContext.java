@@ -32,6 +32,7 @@ import com.networknt.schema.regex.RegexStepBudget;
 import com.networknt.schema.regex.RegularExpression;
 import com.networknt.schema.path.NodePath;
 //import com.networknt.schema.result.InstanceResults;
+import com.networknt.schema.walk.ApplyDefaultsStrategy;
 import com.networknt.schema.walk.WalkConfig;
 
 /**
@@ -327,11 +328,13 @@ public class ExecutionContext {
     private static final class SingletonFrame {
         private final Schema schema;
         private final JsonNode node;
+        private final JsonNode rootNode;
         private final SingletonFrame parent;
 
-        SingletonFrame(Schema schema, JsonNode node, SingletonFrame parent) {
+        SingletonFrame(Schema schema, JsonNode node, JsonNode rootNode, SingletonFrame parent) {
             this.schema = schema;
             this.node = node;
+            this.rootNode = rootNode;
             this.parent = parent;
         }
     }
@@ -343,17 +346,19 @@ public class ExecutionContext {
      *
      * @param schema schema owning the array keyword
      * @param node the original non-array instance
+     * @param rootNode the root of the instance being evaluated
      * @param action the singleton evaluation
      */
-    public void withSingletonArray(Schema schema, JsonNode node, Runnable action) {
+    public void withSingletonArray(Schema schema, JsonNode node, JsonNode rootNode, Runnable action) {
         for (SingletonFrame frame = singletonFrame; frame != null; frame = frame.parent) {
-            if (frame.node == node && frame.schema.getSchemaNode() == schema.getSchemaNode()
+            if (frame.node == node && frame.rootNode == rootNode
+                    && frame.schema.getSchemaNode() == schema.getSchemaNode()
                     && frame.schema.getSchemaLocation().equals(schema.getSchemaLocation())) {
                 return;
             }
         }
         SingletonFrame parent = singletonFrame;
-        singletonFrame = new SingletonFrame(schema, node, parent);
+        singletonFrame = new SingletonFrame(schema, node, rootNode, parent);
         try {
             action.run();
         } finally {
@@ -607,6 +612,24 @@ public class ExecutionContext {
             this.walkConfig = WalkConfig.getInstance();
         }
         return this.walkConfig;
+    }
+
+    /**
+     * Gets the effective defaults strategy for the current instance root.
+     * A synthesized singleton must not cause defaults to mutate the original
+     * instance. Independent formatted evaluations reset the singleton frames;
+     * walks of a separate root also keep their configured defaults.
+     *
+     * @param rootNode the root of the instance being walked
+     * @return the effective defaults strategy
+     */
+    public ApplyDefaultsStrategy getApplyDefaultsStrategy(JsonNode rootNode) {
+        for (SingletonFrame frame = singletonFrame; frame != null; frame = frame.parent) {
+            if (frame.rootNode == rootNode) {
+                return ApplyDefaultsStrategy.EMPTY_APPLY_DEFAULTS_STRATEGY;
+            }
+        }
+        return getWalkConfig().getApplyDefaultsStrategy();
     }
 
     /**

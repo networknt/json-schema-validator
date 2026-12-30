@@ -97,7 +97,7 @@ public class PrefixItemsValidator extends BaseKeywordValidator {
             int count = this.tupleSchema.size();
             for (int i = 0; i < count; ++i) {
                 JsonNode n = node.get(i);
-                if (executionContext.getWalkConfig().getApplyDefaultsStrategy().shouldApplyArrayDefaults()) {
+                if (executionContext.getApplyDefaultsStrategy(rootNode).shouldApplyArrayDefaults()) {
                     JsonNode defaultNode = getDefaultNode(this.tupleSchema.get(i), executionContext);
                     if (n != null) {
                         // Defaults only set if array index is explicitly null
