@@ -313,13 +313,13 @@ public class Schema implements Validator {
             String refValue = ref.substring(schema.getId().length());
             jsonPointer = refValue;
         }
-        if (jsonPointer.startsWith("#/")) {
+        if (jsonPointer.startsWith("#")) {
             jsonPointer = jsonPointer.substring(1);
         }
 
-        if (jsonPointer.startsWith("/")) {
+        if (SchemaLocation.Fragment.startsWithPointer(jsonPointer)) {
             try {
-                jsonPointer = SchemaLocation.Fragment.percentDecode(jsonPointer);
+                jsonPointer = SchemaLocation.Fragment.decodePointer(jsonPointer);
             } catch (IllegalArgumentException e) {
                 Error error = Error.builder().keyword(KeywordType.REF.getValue()).messageKey("internal.unresolvedRef")
                         .message("Reference {0} cannot be resolved").schemaLocation(schema.getSchemaLocation())
