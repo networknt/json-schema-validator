@@ -313,11 +313,12 @@ public class Schema implements Validator {
             String refValue = ref.substring(schema.getId().length());
             jsonPointer = refValue;
         }
-        if (jsonPointer.startsWith("#")) {
+        boolean fragment = jsonPointer.startsWith("#");
+        if (fragment) {
             jsonPointer = jsonPointer.substring(1);
         }
 
-        if (SchemaLocation.Fragment.startsWithPointer(jsonPointer)) {
+        if (jsonPointer.startsWith("/") || (fragment && SchemaLocation.Fragment.startsWithPointer(jsonPointer))) {
             try {
                 jsonPointer = SchemaLocation.Fragment.decodePointer(jsonPointer);
             } catch (IllegalArgumentException e) {

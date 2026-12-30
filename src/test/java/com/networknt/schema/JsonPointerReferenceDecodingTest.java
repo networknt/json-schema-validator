@@ -13,9 +13,10 @@ class JsonPointerReferenceDecodingTest {
     private static final String DEFINITIONS = """
             {"a":{"$defs":{"b":{"type":"integer"}}},
              "a/$defs/b":{"type":"string"},
-             "a/b":true,"a~2":true,"a~":true,"\uFFFD":true,
-             "%2F":true,"a+b":true,"caf\u00E9":true,
-             "\uD83D\uDE00":true,"":true}
+             "a/b":{"title":"slash"},"a~2":{"title":"tilde-two"},
+             "a~":{"title":"tilde"},"\uFFFD":{"title":"replacement"},
+             "%2F":{"title":"percent"},"a+b":{"title":"plus"},"caf\u00E9":{"title":"accent"},
+             "\uD83D\uDE00":{"title":"emoji"},"":{"title":"empty"}}
             """;
 
     private static SchemaRegistry registry() {
@@ -35,7 +36,7 @@ class JsonPointerReferenceDecodingTest {
         assertTrue(schema.validate("1", InputFormat.JSON).isEmpty());
         assertEquals(1, schema.validate("\"text\"", InputFormat.JSON).size());
         assertEquals(schema.getSchemaNode().at("/$defs/a/$defs/b"), schema.getRefSchemaNode(ref));
-        assertEquals("/$defs/a/$defs/b", SchemaLocation.Fragment.of(ref).toString());
+        assertEquals("/$defs/a/$defs/b", SchemaLocation.Fragment.ofReference(ref).toString());
     }
 
     @ParameterizedTest
@@ -56,7 +57,7 @@ class JsonPointerReferenceDecodingTest {
         Schema schema = schema(ref);
         assertTrue(schema.validate("1", InputFormat.JSON).isEmpty());
         assertEquals(schema.getSchemaNode().at(pointer), schema.getRefSchemaNode(ref));
-        assertEquals(pointer, SchemaLocation.Fragment.of(ref).toString());
+        assertEquals(pointer, SchemaLocation.Fragment.ofReference(ref).toString());
     }
 
     @ParameterizedTest
@@ -75,6 +76,35 @@ class JsonPointerReferenceDecodingTest {
                 () -> schema.getRefSchemaNode(ref));
         assertTrue(lookup.getMessage().contains(ref));
         assertInstanceOf(IllegalArgumentException.class, lookup.getCause());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"#/properties/a~b", "#/properties/%E9"})
+    void legacyNestedIdentifiersRemainLenient(String id) {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7)
+                .getSchema("{\"$id\":\"http://example.com/root.json\",\"properties\":{\"a~b\":{"
+                        + "\"$id\":\"" + id + "\",\"type\":\"integer\"}}}");
+        assertTrue(schema.validate("{\"a~b\":1}", InputFormat.JSON).isEmpty());
+        assertEquals(1, schema.validate("{\"a~b\":false}", InputFormat.JSON).size());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"https://e.com/a#/x~y, /x~0y", "https://e.com/a#/%E9, /\uFFFD"})
+    void rootIdentifiersAndPublicLocationsRemainLenient(String id, String pointer) {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7)
+                .getSchema("{\"$id\":\"" + id + "\",\"type\":\"integer\"}");
+        assertTrue(schema.validate("1", InputFormat.JSON).isEmpty());
+        assertEquals(1, schema.validate("false", InputFormat.JSON).size());
+        assertEquals(pointer, SchemaLocation.of(id).getFragment().toString());
+    }
+
+    @Test
+    void encodedLeadingSlashOnlyAppliesToUriFragments() {
+        Schema schema = registry().getSchema("{\"$id\":\"https://e.com/a\","
+                + "\"$defs\":{\"b\":{\"type\":\"integer\"}}}");
+        assertEquals(schema.getSchemaNode(), schema.getRefSchemaNode("https://e.com/a%2F$defs%2Fb"));
+        assertEquals(schema.getSchemaNode().at("/$defs/b"), schema.getRefSchemaNode("https://e.com/a#%2F$defs%2Fb"));
+        assertEquals(schema.getSchemaNode().at("/$defs/b"), schema.getRefSchemaNode("/$defs/b"));
     }
 
     @Test

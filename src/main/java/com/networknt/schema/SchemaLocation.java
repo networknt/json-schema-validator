@@ -15,6 +15,7 @@
  */
 package com.networknt.schema;
 
+import java.net.URLDecoder;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CharsetDecoder;
@@ -109,7 +110,9 @@ public class SchemaLocation {
     }
 
     /**
-     * Parses a string representing an IRI of the schema location.
+     * Parses a string representing an IRI of the schema location. Pointer-like
+     * identifier fragments retain lenient tilde and UTF-8 decoding for compatibility.
+     * Reference resolution validates JSON Pointer syntax separately.
      * 
      * @param iri the IRI
      * @return the schema location
@@ -136,7 +139,8 @@ public class SchemaLocation {
     }
 
     /**
-     * Resolves against a absolute IRI reference or fragment.
+     * Resolves against a absolute IRI reference or fragment, with the same
+     * identifier fragment decoding as {@link #of(String)}.
      * 
      * @param absoluteIriReferenceOrFragment to resolve
      * @return the resolved schema location
@@ -264,12 +268,27 @@ public class SchemaLocation {
         }
 
         /**
-         * Parses a string representing a fragment.
-         * 
+         * Parses a schema location fragment. Historically, pointer-like identifier
+         * fragments accepted bare tildes and malformed UTF-8.
+         *
          * @param fragmentString the fragment
          * @return the path
          */
         public static NodePath of(String fragmentString) {
+            return parse(fragmentString, false);
+        }
+
+        /**
+         * Parses a reference fragment, checking JSON Pointer escapes and UTF-8.
+         *
+         * @param fragmentString the reference fragment
+         * @return the path
+         */
+        public static NodePath ofReference(String fragmentString) {
+            return parse(fragmentString, true);
+        }
+
+        private static NodePath parse(String fragmentString, boolean strict) {
             if (fragmentString.startsWith("#")) {
                 fragmentString = fragmentString.substring(1);
             }
@@ -277,7 +296,8 @@ public class SchemaLocation {
             NodePath fragment = jsonPointer ? JSON_POINTER : ANCHOR;
             // Decode the URI fragment before interpreting JSON Pointer delimiters.
             if (jsonPointer) {
-                fragmentString = decodePointer(fragmentString);
+                fragmentString = strict ? decodePointer(fragmentString)
+                        : URLDecoder.decode(fragmentString.replace("+", "%2B"), StandardCharsets.UTF_8);
             }
             String[] fragmentParts = Strings.split(fragmentString, '/');
             for (int i = jsonPointer ? 1 : 0; i < fragmentParts.length; i++) {
