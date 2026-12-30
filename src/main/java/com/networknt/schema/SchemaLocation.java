@@ -15,10 +15,10 @@
  */
 package com.networknt.schema;
 
-import java.io.UnsupportedEncodingException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 import com.networknt.schema.path.NodePath;
 import com.networknt.schema.path.PathType;
@@ -209,6 +209,17 @@ public class SchemaLocation {
      * The fragment can be a JSON pointer to the document or an anchor.
      */
     public static class Fragment {
+        /** An array index as in RFC 6901, short enough to fit an int */
+        private static final Pattern INDEX = Pattern.compile("0|[1-9][0-9]{0,8}");
+
+        static String percentDecode(String value) {
+            if (!value.contains("%")) {
+                return value;
+            }
+            // URLDecoder treats a literal plus as a form-encoded space.
+            return URLDecoder.decode(value.replace("+", "%2B"), StandardCharsets.UTF_8);
+        }
+
         /**
          * Parses a string representing a fragment.
          * 
@@ -219,57 +230,18 @@ public class SchemaLocation {
             if (fragmentString.startsWith("#")) {
                 fragmentString = fragmentString.substring(1);
             }
-            NodePath fragment = JSON_POINTER;
-//            String[] fragmentParts = fragmentString.split("/");
+            boolean jsonPointer = fragmentString.startsWith("/");
+            NodePath fragment = jsonPointer ? JSON_POINTER : ANCHOR;
             String[] fragmentParts = Strings.split(fragmentString, '/');
-
-            boolean jsonPointer = false;
-            if (fragmentString.startsWith("/")) {
-                // json pointer
-                jsonPointer = true;
-            } else {
-                // anchor
-                fragment = ANCHOR;
-            }
-
-            int index = -1;
-            for (int fragmentPartIndex = 0; fragmentPartIndex < fragmentParts.length; fragmentPartIndex++) {
-                if (fragmentPartIndex == 0 && jsonPointer) {
-                    continue;
-                }
-                String fragmentPart = fragmentParts[fragmentPartIndex];
-                for (int x = 0; x < fragmentPart.length(); x++) {
-                    char ch = fragmentPart.charAt(x);
-                    if (ch >= '0' && ch <= '9') {
-                        if (x == 0) {
-                            index = 0;
-                        } else {
-                            index = index * 10;
-                        }
-                        index += (ch - '0');
-                    } else {
-                        index = -1; // Not an index
-                        break;
-                    }
-                }
-                if (index != -1) {
-                    fragment = fragment.append(index);
+            for (int i = jsonPointer ? 1 : 0; i < fragmentParts.length; i++) {
+                String token = jsonPointer ? percentDecode(fragmentParts[i]) : fragmentParts[i];
+                if (jsonPointer && INDEX.matcher(token).matches()) {
+                    fragment = fragment.append(Integer.parseInt(token));
                 } else {
-                    String fragmentPartString = fragmentPart;
-                    if (PathType.JSON_POINTER.equals(fragment.getPathType())) {
-                        if (fragmentPartString.contains("~")) {
-                            fragmentPartString = fragmentPartString.replace("~1", "/");
-                            fragmentPartString = fragmentPartString.replace("~0", "~");
-                        }
-                        if (fragmentPartString.contains("%")) {
-                            try {
-                                fragmentPartString = URLDecoder.decode(fragmentPartString, StandardCharsets.UTF_8.toString());
-                            } catch (UnsupportedEncodingException e) {
-                                // Do nothing
-                            }
-                        }
+                    if (jsonPointer && token.contains("~")) {
+                        token = token.replace("~1", "/").replace("~0", "~");
                     }
-                    fragment = fragment.append(fragmentPartString);
+                    fragment = fragment.append(token);
                 }
             }
             return fragment;

@@ -20,6 +20,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.networknt.schema.path.NodePath;
 import com.networknt.schema.path.PathType;
@@ -317,4 +320,151 @@ class SchemaLocationTest {
         assertEquals("$.properties['']", location.toString(PathType.JSON_PATH));
     }
 
+    @Test
+    void ofKeepsNumberLikeAndEmptyTokens() {
+        for (String location : List.of("#/properties/01", "#/properties/00", "#/$defs/20240101000", "#/$defs/1/")) {
+            assertEquals(location, SchemaLocation.of(location).toString());
+        }
+    }
+
+    @Test
+    void refToPropertyWithLeadingZero() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{\"properties\":{\"01\":{\"type\":\"string\"}},\"items\":{\"$ref\":\"#/properties/01\"}}");
+        assertEquals(1, schema.validate("[1]", InputFormat.JSON).size());
+    }
+
+    @Test
+    void refToNumericAnchor() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_4)
+                .getSchema("{\"definitions\":{\"target\":{\"id\":\"#123\",\"type\":\"string\"}},\"$ref\":\"#123\"}");
+        assertTrue(schema.validate("\"valid\"", InputFormat.JSON).isEmpty());
+        assertEquals(1, schema.validate("1", InputFormat.JSON).size());
+        assertEquals("#123", SchemaLocation.of("#123").toString());
+    }
+
+    @Test
+    void getRefSchemaNodePreservesLiteralPlus() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{\"$defs\":{\"a+b\":true,\"a+b c\":false}}");
+        assertEquals(schema.getSchemaNode().at("/$defs/a+b"), schema.getRefSchemaNode("#/$defs/a+b"));
+        assertEquals(schema.getSchemaNode().at("/$defs/a+b c"), schema.getRefSchemaNode("#/$defs/a+b%20c"));
+    }
+
+    @Test
+    void refToEncodedArrayIndex() {
+        assertResolvesToStringSchema("\"prefixItems\":[true,{\"type\":\"string\"}]", "#/prefixItems/%31");
+    }
+
+    @Test
+    void refToEncodedPointerEscapes() {
+        assertResolvesToStringSchema("\"$defs\":{\"a/b~c\":{\"type\":\"string\"}}", "#/$defs/a%7E1b%7E0c");
+    }
+
+    @Test
+    void refPreservesPlusAlongsidePercentEscape() {
+        assertResolvesToStringSchema("\"$defs\":{\"a+b c\":{\"type\":\"string\"}}", "#/$defs/a+b%20c");
+    }
+
+    private static void assertResolvesToStringSchema(String definitions, String ref) {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{" + definitions + ",\"$ref\":\"" + ref + "\"}");
+        assertTrue(schema.validate("\"valid\"", InputFormat.JSON).isEmpty());
+        assertEquals(1, schema.validate("1", InputFormat.JSON).size());
+    }
+
+    @Test
+    void refRejectsLeadingZeroInArrayIndex() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{\"allOf\":[true,true],\"$ref\":\"#/allOf/01\"}");
+        assertThrows(InvalidSchemaRefException.class, () -> schema.validate("1", InputFormat.JSON));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "#/$defs/bad%", "#/$defs/bad%2", "#/$defs/bad%GG" })
+    void malformedPercentEscapeInRef(String ref) {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{\"$defs\":{},\"$ref\":\"" + ref + "\"}");
+        InvalidSchemaRefException exception = assertThrows(InvalidSchemaRefException.class,
+                () -> schema.validate("1", InputFormat.JSON));
+        assertTrue(exception.getMessage().contains(ref));
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "#/$defs/bad%", "#/$defs/bad%2", "#/$defs/bad%GG" })
+    void malformedPercentEscapeInRefSchemaNode(String ref) {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{\"$defs\":{}}");
+        InvalidSchemaRefException exception = assertThrows(InvalidSchemaRefException.class,
+                () -> schema.getRefSchemaNode(ref));
+        assertTrue(exception.getMessage().contains(ref));
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+    }
+
+    @Test
+    void encodedPercentResolvesLiteralPercent() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{\"$defs\":{\"bad%\":false},\"$ref\":\"#/$defs/bad%25\"}");
+        assertEquals(1, schema.validate("1", InputFormat.JSON).size());
+        assertEquals(schema.getSchemaNode().at("/$defs/bad%"), schema.getRefSchemaNode("#/$defs/bad%25"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "DRAFT_2020_12, $defs, false", "DRAFT_2020_12, $defs, true",
+            "DRAFT_7, definitions, false", "DRAFT_7, definitions, true" })
+    void distinguishPercentEncodedDefinitionNames(SpecificationVersion version, String keyword, boolean reverse) {
+        String space = "\"a b\":{\"type\":\"string\"}";
+        String percent = "\"a%20b\":{\"type\":\"integer\"}";
+        String definitions = reverse ? percent + "," + space : space + "," + percent;
+        Schema schema = SchemaRegistry.withDefaultDialect(version).getSchema("{\"" + keyword + "\":{" + definitions
+                + "},\"properties\":{\"space\":{\"$ref\":\"#/" + keyword + "/a%20b\"},"
+                + "\"percent\":{\"$ref\":\"#/" + keyword + "/a%2520b\"}}}");
+
+        assertTrue(schema.validate("{\"space\":\"ok\",\"percent\":42}", InputFormat.JSON).isEmpty());
+        assertEquals(1, schema.validate("{\"space\":42}", InputFormat.JSON).size());
+        assertEquals(1, schema.validate("{\"percent\":\"wrong\"}", InputFormat.JSON).size());
+    }
+
+    @Test
+    void literalPercentInDefinitionDoesNotMaskMalformedRef() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{\"$defs\":{\"100%\":true},\"$ref\":\"#/$defs/100%\"}");
+        InvalidSchemaRefException exception = assertThrows(InvalidSchemaRefException.class,
+                () -> schema.validate("1", InputFormat.JSON));
+        assertTrue(exception.getMessage().contains("#/$defs/100%"));
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+    }
+
+    @Test
+    void definitionCacheEscapesOnlyThePointer() {
+        String id = "https://example.com/a%20b";
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{\"$id\":\"" + id + "\",\"$defs\":{\"outer%\":{\"$defs\":{\"inner%\":true}}}}");
+        schema.initializeValidators();
+        Schema nested = schema.getSchemaContext().getSchemaReferences().get(id + "#/$defs/outer%25/$defs/inner%25");
+        assertNotNull(nested);
+        assertEquals(id + "#/$defs/outer%/$defs/inner%", nested.getSchemaLocation().toString());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "n, %0A", "t, %09", "r, %0D", "b, %08", "f, %0C" })
+    void distinguishControlCharactersFromLiteralBackslashes(String escape, String encoded) {
+        String literal = "\\\\" + escape;
+        String control = "\\" + escape;
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{\"$defs\":{\"" + literal + "\":true,\"" + control + "\":false},"
+                        + "\"properties\":{\"literal\":{\"$ref\":\"#/$defs/" + literal + "\"},"
+                        + "\"encoded\":{\"$ref\":\"#/$defs/%5C" + escape + "\"},"
+                        + "\"control\":{\"$ref\":\"#/$defs/" + encoded + "\"}}}");
+        assertTrue(schema.validate("{\"literal\":1,\"encoded\":1}", InputFormat.JSON).isEmpty());
+        assertEquals(1, schema.validate("{\"control\":1}", InputFormat.JSON).size());
+    }
+
+    @Test
+    void encodedNameDoesNotMatchMissingDecodedDefinition() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema("{\"$defs\":{\"Pick%3CA%3E\":true},\"$ref\":\"#/$defs/Pick%3CA%3E\"}");
+        assertThrows(InvalidSchemaRefException.class, () -> schema.validate("1", InputFormat.JSON));
+    }
 }
