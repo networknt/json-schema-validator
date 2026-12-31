@@ -161,6 +161,70 @@ class JsonPointerReferenceDecodingTest {
         assertEquals(1, schema.validate("{\"a\":1,\"b\":2}", InputFormat.JSON).size());
     }
 
+    @ParameterizedTest
+    @CsvSource({ "DRAFT_7, false", "DRAFT_7, true", "DRAFT_2020_12, false", "DRAFT_2020_12, true" })
+    void pointerTraversalAndCacheKeyUseTheSameBase(SpecificationVersion draft, boolean reverse) {
+        String a = "\"a\":{\"$id\":\"child.json\",\"$ref\":\"#%2Fdefinitions%2FT\","
+                + "\"definitions\":{\"T\":{\"type\":\"string\"}}}";
+        String b = "\"b\":{\"$ref\":\"#%2Fdefinitions%2FT\"}";
+        Schema schema = SchemaRegistry.withDefaultDialect(draft).getSchema(
+                "{\"$id\":\"https://e.com/main.json\",\"definitions\":{\"T\":{\"type\":\"integer\"}},"
+                + "\"properties\":{" + (reverse ? b + "," + a : a + "," + b) + "}}");
+        String valid = draft == SpecificationVersion.DRAFT_7 ? "{\"a\":1,\"b\":2}" : "{\"a\":\"s\",\"b\":2}";
+        String invalid = draft == SpecificationVersion.DRAFT_7 ? "{\"a\":\"s\",\"b\":\"s\"}" : "{\"a\":1,\"b\":\"s\"}";
+        assertAll(
+                () -> assertTrue(schema.validate(valid, InputFormat.JSON).isEmpty()),
+                () -> assertEquals(2, schema.validate(invalid, InputFormat.JSON).size()),
+                () -> assertTrue(schema.walk(valid, InputFormat.JSON, true).getErrors().isEmpty()),
+                () -> assertEquals(2, schema.walk(invalid, InputFormat.JSON, true).getErrors().size()));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "#%2F0, ''", "#%2F0, #", "#/0, ''", "#/0, #" })
+    void arrayPointerDoesNotMakeTheDocumentAValidSchema(String pointer, String suffix) {
+        String uri = "https://e.com/doc";
+        SchemaRegistry registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
+                builder -> builder.schemaRegistryConfig(SchemaRegistryConfig.builder().preloadSchema(false).build())
+                        .resourceLoaders(loaders -> loaders.resources(Collections.singletonMap(uri,
+                                "[{\"type\":\"integer\"}]"))));
+        Schema schema = registry.getSchema("{\"properties\":{\"item\":{\"$ref\":\"" + uri + pointer
+                + "\"},\"whole\":{\"$ref\":\"" + uri + suffix + "\"}}}");
+        assertTrue(schema.validate("{\"item\":1}", InputFormat.JSON).isEmpty());
+        assertEquals(1, schema.validate("{\"item\":\"s\"}", InputFormat.JSON).size());
+        SchemaException error = assertThrows(SchemaException.class,
+                () -> schema.validate("{\"whole\":1}", InputFormat.JSON));
+        assertTrue(error.getMessage().contains("must be object or boolean"));
+        assertTrue(error.getMessage().contains("ARRAY"));
+        assertThrows(SchemaException.class, () -> schema.walk("{\"whole\":1}", InputFormat.JSON, true));
+        assertTrue(schema.validate("{\"item\":1}", InputFormat.JSON).isEmpty());
+    }
+
+    @Test
+    void localDocumentReferenceInsideAnArrayCannotSelectTheContainer() {
+        String uri = "https://e.com/doc";
+        SchemaRegistry registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
+                builder -> builder.resourceLoaders(loaders -> loaders.resources(
+                        Collections.singletonMap(uri, "[{\"$ref\":\"#\"}]"))));
+        Schema schema = registry.getSchema("{\"$ref\":\"" + uri + "#%2F0\"}");
+        SchemaException error = assertThrows(SchemaException.class, () -> schema.validate("1", InputFormat.JSON));
+        assertTrue(error.getMessage().contains("ARRAY"));
+    }
+
+    @Test
+    void directReferenceToContainerIdUsesTheOriginalDocument() {
+        Map<String, String> documents = new HashMap<>();
+        documents.put("https://e.com/doc", "{\"$id\":\"sub/id\",\"type\":\"string\","
+                + "\"$defs\":{\"T\":{\"type\":\"integer\"}}}");
+        documents.put("https://e.com/sub/id", "{\"type\":\"integer\"}");
+        SchemaRegistry registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
+                builder -> builder.resourceLoaders(loaders -> loaders.resources(documents)));
+        Schema schema = registry.getSchema("{\"properties\":{"
+                + "\"item\":{\"$ref\":\"https://e.com/doc#%2F$defs%2FT\"},"
+                + "\"whole\":{\"$ref\":\"https://e.com/sub/id\"}}}");
+        assertTrue(schema.validate("{\"item\":1,\"whole\":\"s\"}", InputFormat.JSON).isEmpty());
+        assertEquals(1, schema.validate("{\"whole\":1}", InputFormat.JSON).size());
+    }
+
     @Test
     void invalidExternalPointerReportsOriginalRelativeReference() {
         String ref = "sub/p.json#%2F$defs%2Fbad~2";
