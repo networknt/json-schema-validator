@@ -299,28 +299,39 @@ public class Schema implements Validator {
     }
 
     /**
-     * Find the schema node for $ref attribute.
+     * Looks up a local reference or bare JSON Pointer in this schema resource.
      *
-     * @param ref String
-     * @return JsonNode
+     * @param ref the reference
+     * @return the referenced node, or null for a missing pointer or another document
      */
     public JsonNode getRefSchemaNode(String ref) {
         Schema schema = findSchemaResourceRoot();
         JsonNode node = schema.getSchemaNode();
 
         String jsonPointer = ref;
-        if (schema.getId() != null && ref.startsWith(schema.getId())) {
-            String refValue = ref.substring(schema.getId().length());
-            jsonPointer = refValue;
+        if (!ref.isEmpty() && !ref.startsWith("#")) {
+            // A document match takes precedence over a bare pointer, including relative IDs.
+            int hash = ref.indexOf('#');
+            String document = hash < 0 ? ref : ref.substring(0, hash);
+            if (schema.isCurrentDocument(document)) {
+                jsonPointer = ref.substring(document.length());
+            } else if (!ref.startsWith("/")) {
+                return null;
+            }
         }
-        if (jsonPointer.startsWith("#/")) {
+        boolean barePointer = jsonPointer.startsWith("/");
+        boolean fragment = jsonPointer.startsWith("#");
+        if (fragment) {
             jsonPointer = jsonPointer.substring(1);
         }
 
-        if (jsonPointer.startsWith("/")) {
+        if (barePointer || (fragment && SchemaLocation.Fragment.startsWithPointer(jsonPointer))) {
             try {
-                jsonPointer = SchemaLocation.Fragment.percentDecode(jsonPointer);
+                jsonPointer = SchemaLocation.Fragment.decodePointer(jsonPointer);
             } catch (IllegalArgumentException e) {
+                if (barePointer && isMissingPointerCandidate(node, jsonPointer)) {
+                    return handleNullNode(ref, schema);
+                }
                 Error error = Error.builder().keyword(KeywordType.REF.getValue()).messageKey("internal.unresolvedRef")
                         .message("Reference {0} cannot be resolved").schemaLocation(schema.getSchemaLocation())
                         .arguments(ref).build();
@@ -332,6 +343,34 @@ public class Schema implements Validator {
             }
         }
         return node;
+    }
+
+    private boolean isCurrentDocument(String document) {
+        String id = getId();
+        if (id != null && id.endsWith("#")) {
+            id = id.substring(0, id.length() - 1);
+        }
+        // A slash-leading bare pointer must not become a document match just
+        // because the schema URI happens to have the same path.
+        if (document.equals(id)) {
+            return true;
+        }
+        if (document.startsWith("/")) {
+            return false;
+        }
+        AbsoluteIri base = getSchemaLocation().getAbsoluteIri();
+        return base != null && base.equals(base.resolve(document));
+    }
+
+    private static boolean isMissingPointerCandidate(JsonNode node, String ref) {
+        // A slash-leading URI path may contain a bare tilde or non-UTF-8 octets.
+        // Only probe leniently after strict decoding fails, never for a valid pointer.
+        try {
+            return node.at(SchemaLocation.Fragment.decodePointerCandidate(ref)).isMissingNode();
+        } catch (IllegalArgumentException e) {
+            // Invalid percent syntax is an error for both interpretations.
+            return false;
+        }
     }
 
     public Schema getRefSchema(NodePath fragment) {

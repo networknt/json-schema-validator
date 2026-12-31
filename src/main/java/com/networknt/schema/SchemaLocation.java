@@ -17,6 +17,10 @@ package com.networknt.schema;
 
 import java.io.UnsupportedEncodingException;
 import java.net.URLDecoder;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.regex.Pattern;
@@ -107,7 +111,9 @@ public class SchemaLocation {
     }
 
     /**
-     * Parses a string representing an IRI of the schema location.
+     * Parses a string representing an IRI of the schema location. Pointer-like
+     * identifier fragments retain lenient tilde and UTF-8 decoding for compatibility.
+     * Reference resolution validates JSON Pointer syntax separately.
      * 
      * @param iri the IRI
      * @return the schema location
@@ -134,7 +140,8 @@ public class SchemaLocation {
     }
 
     /**
-     * Resolves against a absolute IRI reference or fragment.
+     * Resolves against a absolute IRI reference or fragment, with the same
+     * identifier fragment decoding as {@link #of(String)}.
      * 
      * @param absoluteIriReferenceOrFragment to resolve
      * @return the resolved schema location
@@ -213,7 +220,7 @@ public class SchemaLocation {
         /** An array index as in RFC 6901, short enough to fit an int */
         private static final Pattern INDEX = Pattern.compile("0|[1-9][0-9]{0,8}");
 
-        static String percentDecode(String value) {
+        private static String decodeIdentifier(String value) {
             if (!value.contains("%")) {
                 return value;
             }
@@ -225,21 +232,102 @@ public class SchemaLocation {
             }
         }
 
+        private static int hexDigit(char ch) {
+            // Character.digit also accepts non-ASCII digits, which are invalid in URI escapes.
+            int digit = ch <= 0x7F ? Character.digit(ch, 16) : -1;
+            if (digit < 0) {
+                throw new IllegalArgumentException("Invalid percent escape");
+            }
+            return digit;
+        }
+
+        private static String percentDecode(String value, CodingErrorAction malformedInput) {
+            int first = value.indexOf('%');
+            if (first < 0) {
+                return value;
+            }
+            StringBuilder decoded = new StringBuilder(value.length()).append(value, 0, first);
+            ByteBuffer bytes = ByteBuffer.allocate((value.length() - first) / 3);
+            CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder().onMalformedInput(malformedInput);
+            for (int i = first; i < value.length();) {
+                if (value.charAt(i) != '%') {
+                    decoded.append(value.charAt(i++));
+                    continue;
+                }
+                bytes.clear();
+                // Even a URI path must contain exactly two ASCII hex digits per escape.
+                do {
+                    if (i + 2 >= value.length()) {
+                        throw new IllegalArgumentException("Incomplete percent escape");
+                    }
+                    bytes.put((byte) ((hexDigit(value.charAt(i + 1)) << 4) | hexDigit(value.charAt(i + 2))));
+                    i += 3;
+                } while (i < value.length() && value.charAt(i) == '%');
+                bytes.flip();
+                try {
+                    decoded.append(decoder.decode(bytes));
+                } catch (CharacterCodingException e) {
+                    throw new IllegalArgumentException("Invalid UTF-8 in fragment", e);
+                }
+            }
+            return decoded.toString();
+        }
+
+        static boolean startsWithPointer(String value) {
+            return value.startsWith("/") || value.regionMatches(true, 0, "%2F", 0, 3);
+        }
+
+        // Only for checking whether a malformed bare pointer could name a local
+        // node. A replacement character must never select a node for the caller.
+        static String decodePointerCandidate(String value) {
+            return percentDecode(value, CodingErrorAction.REPLACE);
+        }
+
+        static String decodePointer(String value) {
+            String pointer = percentDecode(value, CodingErrorAction.REPORT);
+            // RFC 6901 allows only ~0 and ~1 as escapes within a reference token.
+            for (int i = pointer.indexOf('~'); i >= 0; i = pointer.indexOf('~', i + 2)) {
+                if (i + 1 == pointer.length() || (pointer.charAt(i + 1) != '0' && pointer.charAt(i + 1) != '1')) {
+                    throw new IllegalArgumentException("Invalid JSON Pointer escape");
+                }
+            }
+            return pointer;
+        }
+
         /**
-         * Parses a string representing a fragment.
-         * 
+         * Parses a schema location fragment. Historically, pointer-like identifier
+         * fragments accepted bare tildes and malformed UTF-8.
+         *
          * @param fragmentString the fragment
          * @return the path
          */
         public static NodePath of(String fragmentString) {
+            return parse(fragmentString, false);
+        }
+
+        /**
+         * Parses a reference fragment, checking JSON Pointer escapes and UTF-8.
+         *
+         * @param fragmentString the reference fragment
+         * @return the path
+         */
+        public static NodePath ofReference(String fragmentString) {
+            return parse(fragmentString, true);
+        }
+
+        private static NodePath parse(String fragmentString, boolean strict) {
             if (fragmentString.startsWith("#")) {
                 fragmentString = fragmentString.substring(1);
             }
-            boolean jsonPointer = fragmentString.startsWith("/");
+            boolean jsonPointer = startsWithPointer(fragmentString);
             NodePath fragment = jsonPointer ? JSON_POINTER : ANCHOR;
+            // Decode the URI fragment before interpreting JSON Pointer delimiters.
+            if (jsonPointer) {
+                fragmentString = strict ? decodePointer(fragmentString) : decodeIdentifier(fragmentString);
+            }
             String[] fragmentParts = Strings.split(fragmentString, '/');
             for (int i = jsonPointer ? 1 : 0; i < fragmentParts.length; i++) {
-                String token = jsonPointer ? percentDecode(fragmentParts[i]) : fragmentParts[i];
+                String token = fragmentParts[i];
                 if (jsonPointer && INDEX.matcher(token).matches()) {
                     fragment = fragment.append(Integer.parseInt(token));
                 } else {
@@ -269,7 +357,8 @@ public class SchemaLocation {
          * @return true if it is a JSON Pointer fragment
          */
         public static boolean isJsonPointerFragment(String fragmentString) {
-            return fragmentString.startsWith("#/");
+            return fragmentString.startsWith("#/")
+                    || fragmentString.regionMatches(true, 0, "#%2F", 0, 4);
         }
 
         /**
