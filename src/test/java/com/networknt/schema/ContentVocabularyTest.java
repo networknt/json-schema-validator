@@ -32,6 +32,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -163,14 +164,37 @@ class ContentVocabularyTest {
         assertTrue(contentAnnotations(result).isEmpty());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "", "  ", "\t\r\n" })
+    void draft7RejectsMissingJsonValue(String content) throws Exception {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7).getSchema(
+                "{\"contentMediaType\":\"application/json\"}");
+        assertOnlyError(validate(schema, MAPPER.writeValueAsString(content)), "contentMediaType");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "{}", "null", "\"\"" })
+    void draft7AcceptsJsonValue(String content) throws Exception {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7).getSchema(
+                "{\"contentMediaType\":\"application/json\"}");
+        assertTrue(validate(schema, MAPPER.writeValueAsString(content)).getErrors().isEmpty());
+    }
+
     @Test
-    void draft7ContentValidationIsUnchanged() throws Exception {
+    void draft7ValidatesBase64JsonContent() throws Exception {
         Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7).getSchema(
                 "{\"contentEncoding\":\"base64\",\"contentMediaType\":\"application/json\"}");
-        assertFalse(validate(schema, "\"not base64!\"").getErrors().isEmpty());
-        assertFalse(validate(schema, "\"bm90IGpzb24=\"").getErrors().isEmpty());
+        assertOnlyError(validate(schema, "\"not base64!\""), "contentEncoding");
+        assertOnlyError(validate(schema, "\"bm90IGpzb24=\""), "contentMediaType");
+        assertOnlyError(validate(schema, "\"IA==\""), "contentMediaType"); // Decodes to one space.
+        assertOnlyError(validate(schema, "\"\""), "contentMediaType");
         assertTrue(validate(schema, "\"NDI=\"").getErrors().isEmpty());
         assertTrue(contentAnnotations(validate(schema, "42")).isEmpty());
+    }
+
+    private static void assertOnlyError(Result result, String keyword) {
+        assertEquals(1, result.getErrors().size());
+        assertEquals(keyword, result.getErrors().get(0).getKeyword());
     }
 
     private static Result validate(Schema schema, String instance) throws Exception {
