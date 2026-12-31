@@ -3,6 +3,7 @@ package com.networknt.schema.format;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.networknt.schema.ExecutionContext;
@@ -25,11 +26,19 @@ public abstract class AbstractRFC3986Format implements Format {
      */
     private static final Pattern VALID = Pattern.compile("(" + SCHEME + ")?//|" + SCHEME + "(#.*)?", Pattern.DOTALL);
 
+    /**
+     * RFC 3986 section 3.2.2: an authority whose host is {@code IPvFuture = "v" 1*HEXDIG "." 1*( unreserved /
+     * sub-delims / ":" )}, in brackets, after an optional userinfo, which cannot contain {@code "["}, {@code "]"} or
+     * {@code "@"}. The third group is the IP-literal.
+     */
+    private static final Pattern IP_FUTURE_AUTHORITY = Pattern
+            .compile("(" + SCHEME + ")?//([^/?#\\[\\]@]*@)?(\\[[vV][0-9A-Fa-f]+\\.[A-Za-z0-9._~!$&'()*+,;=:-]+\\])");
+
     @Override
     public final boolean matches(ExecutionContext executionContext, String value) {
         URI uri;
         try {
-            uri = parse(value);
+            uri = parse(replaceIPvFuture(value));
         } catch (URISyntaxException e) {
             return handleException(e);
         }
@@ -65,6 +74,22 @@ public abstract class AbstractRFC3986Format implements Format {
             int index = encoded == value ? e.getIndex() : originalIndex(value, e.getIndex());
             throw new URISyntaxException(value, e.getReason(), index);
         }
+    }
+
+    /**
+     * Replaces an IPvFuture host, such as {@code [v1.fe80::a+en1]}, with the IPv6 address {@code [::]}. {@link URI}
+     * throws on an IPvFuture, although RFC 3986 allows it in an IP-literal, while the rest of the value is checked
+     * the same way for both hosts.
+     *
+     * @param value the value
+     * @return the value with an IPv6 host in place of an IPvFuture host, or the value if its host is not an IPvFuture
+     */
+    private static String replaceIPvFuture(String value) {
+        Matcher matcher = IP_FUTURE_AUTHORITY.matcher(value);
+        if (!matcher.lookingAt()) {
+            return value;
+        }
+        return value.substring(0, matcher.start(3)) + "[::]" + value.substring(matcher.end(3));
     }
 
     /**
@@ -203,8 +228,8 @@ public abstract class AbstractRFC3986Format implements Format {
         }
         if (hostAndPort.startsWith("[")) {
             // java.net.URI returns a bracketed host only after parsing the authority as a server, which guarantees
-            // "[" IPv6address "]" [ ":" *DIGIT ]; it throws on an IPvFuture. RFC 3986 has no zone id, and its
-            // dec-octet has no leading zeros, as in the ipv6 format.
+            // "[" IPv6address "]" [ ":" *DIGIT ]; an IPvFuture was replaced with an IPv6 address before parsing.
+            // RFC 3986 has no zone id, and its dec-octet has no leading zeros, as in the ipv6 format.
             int end = hostAndPort.indexOf(']');
             return end > 0 && IPv6Format.isValid(hostAndPort.substring(1, end));
         }
