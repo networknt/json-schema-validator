@@ -12,6 +12,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- Hierarchical validation output attaches details from repeated evaluations of the same subschema to the correct instance parent.
 - With Draft 7, `contentMediaType: application/json` now rejects a string with no JSON value, such as an empty or blank one.
 - The `date` format now rejects signed or extended year representations such as `+02024-02-29`, even when their numeric year is within 0000-9999, as required by RFC 3339.
 - Validating walks now traverse unevaluated property subschemas so nested defaults and child listeners work. Preserve the original instance root and allow child listeners to add properties without interrupting traversal.
