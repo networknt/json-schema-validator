@@ -16,6 +16,8 @@
 
 package com.networknt.schema.keyword;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.regex.Pattern;
@@ -38,7 +40,8 @@ import com.networknt.schema.utils.TypeFactory;
  */
 public class ContentMediaTypeValidator extends BaseKeywordValidator {
     private static final String PATTERN_STRING = "(application|audio|font|example|image|message|model|multipart|text|video|x-(?:[0-9A-Za-z!#$%&'*+.^_`|~-]+))/([0-9A-Za-z!#$%&'*+.^_`|~-]+)((?:[ \t]*;[ \t]*[0-9A-Za-z!#$%&'*+.^_`|~-]+=(?:[0-9A-Za-z!#$%&'*+.^_`|~-]+|\"(?:[^\"\\\\]|\\.)*\"))*)";
-    private static final Pattern PATTERN = Pattern.compile(PATTERN_STRING);
+    private static final Pattern PATTERN = Pattern.compile(PATTERN_STRING, Pattern.CASE_INSENSITIVE);
+    private static final Pattern JSON_MEDIA_TYPE = Pattern.compile("application/json", Pattern.CASE_INSENSITIVE);
     private final String contentMediaType;
 
     /**
@@ -56,7 +59,7 @@ public class ContentMediaTypeValidator extends BaseKeywordValidator {
     }
 
     private boolean matches(String value) {
-        if ("application/json".equals(this.contentMediaType)) {
+        if (JSON_MEDIA_TYPE.matcher(this.contentMediaType).matches()) {
             // Validate content
             JsonNode node = this.parentSchema.getSchemaNode().get("contentEncoding");
             String encoding = null;
@@ -66,9 +69,12 @@ public class ContentMediaTypeValidator extends BaseKeywordValidator {
             String data = value;
             if ("base64".equals(encoding)) {
                 try {
-                    data = new String(Base64.getDecoder().decode(value), StandardCharsets.UTF_8);
-                } catch(IllegalArgumentException e) {
+                    data = StandardCharsets.UTF_8.newDecoder()
+                            .decode(ByteBuffer.wrap(Base64.getDecoder().decode(value))).toString();
+                } catch (IllegalArgumentException e) {
                     return true; // The contentEncoding keyword will report the failure
+                } catch (CharacterCodingException e) {
+                    return false; // The decoded bytes are not valid UTF-8
                 }
             }
             // Validate the json
