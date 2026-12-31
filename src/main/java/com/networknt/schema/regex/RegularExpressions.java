@@ -38,26 +38,33 @@ public class RegularExpressions {
      * @return the replacement
      */
     public static String replaceDollarAnchors(String regex) {
-        return replaceDollarAnchors(regex, false);
+        return replaceAnchors(regex, false);
     }
 
     /**
+     * What ^ means in ecmascript where the multiline flag is on: the start of the
+     * input or the position after a line terminator.
+     */
+    private static final String MULTILINE_START = "(?<![^\\r\\n\\u2028\\u2029])";
+
+    /**
      * Replaces $ with \z as {@link #replaceDollarAnchors(String)} does, but can
-     * keep the $ that is in a group with the multiline flag, for instance
-     * {@code (?m:a$)}. In ecmascript that $ also matches before a line terminator,
-     * so \z is not its meaning.
+     * follow the multiline flag that a group sets for its own contents, for
+     * instance {@code (?m:^a$)}. Where the flag is on, the $ is kept as in
+     * ecmascript it also matches before a line terminator, so \z is not its
+     * meaning. The ^ is replaced by a lookbehind there, as joni does not match it
+     * at the end of the input after a line terminator.
      * <p>
      * The flag applies to the groups nested in the group, until one of them turns
-     * it off as in {@code (?-m:a$)}. Only groups that set flags for their own
+     * it off as in {@code (?-m:^a$)}. Only groups that set flags for their own
      * contents are considered as those are the only ones ecmascript has.
      *
-     * @param regex                 the regex
-     * @param keepInMultilineGroups true to keep the $ where the multiline flag is
-     *                              on
+     * @param regex           the regex
+     * @param multilineGroups true to follow the multiline flag of the groups
      * @return the replacement
      */
-    public static String replaceDollarAnchors(String regex, boolean keepInMultilineGroups) {
-        if (regex.indexOf('$') == -1) {
+    static String replaceAnchors(String regex, boolean multilineGroups) {
+        if (regex.indexOf('$') == -1 && (!multilineGroups || regex.indexOf('^') == -1)) {
             return regex;
         }
         /*
@@ -110,7 +117,7 @@ public class RegularExpressions {
             }
 
             // Group
-            if (keepInMultilineGroups && !inCharacterClass) {
+            if (multilineGroups && !inCharacterClass) {
                 if (ch == '(') {
                     enclosingGroups.push(multiline);
                     multiline = isMultilineGroup(regex, i, multiline);
@@ -125,6 +132,8 @@ public class RegularExpressions {
                 } else {
                     result.append("\\z");
                 }
+            } else if (ch == '^' && multiline && !inCharacterClass) {
+                result.append(MULTILINE_START);
             } else {
                 result.append(ch);
             }

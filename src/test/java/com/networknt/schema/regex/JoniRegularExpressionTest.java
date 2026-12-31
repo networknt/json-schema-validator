@@ -354,6 +354,46 @@ class JoniRegularExpressionTest {
         assertFalse(new JoniRegularExpression("^(?s:a).b$").matches("a" + lineTerminator + "b"));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "\n", "\r", "\u2028", "\u2029", "\r\n" })
+    void caretShouldMatchAfterFinalLineTerminatorInMultilineGroup(String lineTerminator) {
+        String value = "a" + lineTerminator;
+        assertTrue(new JoniRegularExpression("(?m:^.*)$").matches(value));
+        assertTrue(new JoniRegularExpression("(?m:^$)").matches(value));
+        assertTrue(new JoniRegularExpression("(?m:^)$").matches(value));
+        assertTrue(new JoniRegularExpression("(?im-s:^)$").matches(value));
+        assertTrue(new JoniRegularExpression("(?m:(?:^))$").matches(value));
+        assertTrue(new JoniRegularExpression("(?-m:(?m:^)$)").matches(value));
+        assertFalse(new JoniRegularExpression("(?m:^.+)$").matches(value));
+        assertFalse(new JoniRegularExpression("(?m:^)$").matches(value + "b"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\n", "\r", "\u2028", "\u2029", "\r\n" })
+    void caretShouldNotMatchAfterLineTerminatorOutsideMultilineGroup(String lineTerminator) {
+        String value = "a" + lineTerminator;
+        assertFalse(new JoniRegularExpression("^.*$").matches(value));
+        assertFalse(new JoniRegularExpression("^$").matches(value));
+        assertFalse(new JoniRegularExpression("(?i:^)$").matches(value));
+        assertFalse(new JoniRegularExpression("(?-m:^)$").matches(value));
+        assertFalse(new JoniRegularExpression("(?m:(?-m:^)$)").matches(value));
+        assertFalse(new JoniRegularExpression("(?m:(?-m:^.*))$").matches(value));
+        assertFalse(new JoniRegularExpression("^b").matches(value + "b"));
+        assertTrue(new JoniRegularExpression("(?m:^b)").matches(value + "b"));
+    }
+
+    @Test
+    void caretInMultilineGroupShouldOnlyBeAnAnchor() {
+        assertTrue(new JoniRegularExpression("(?m:\\^$)").matches("a^"));
+        assertFalse(new JoniRegularExpression("(?m:\\^$)").matches("a\n"));
+        assertTrue(new JoniRegularExpression("(?m:^[^a]$)").matches("a\nb"));
+        assertFalse(new JoniRegularExpression("(?m:^[^a]$)").matches("a\n"));
+        assertTrue(new JoniRegularExpression("(?m:^[a^]$)").matches("b\n^"));
+        assertFalse(new JoniRegularExpression("(?m:^[a^]$)").matches("b\n"));
+        assertTrue(new JoniRegularExpression("(?m:(?<=^a)b)").matches("c\nab"));
+        assertFalse(new JoniRegularExpression("(?m:(?<=^a)b)").matches("cab"));
+    }
+
     @Test
     void dollarInMultilineGroupShouldOnlyBeAnAnchor() {
         assertTrue(new JoniRegularExpression("(?m:^[$]$)").matches("a\n$"));

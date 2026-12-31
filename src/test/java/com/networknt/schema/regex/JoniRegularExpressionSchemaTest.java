@@ -83,6 +83,17 @@ class JoniRegularExpressionSchemaTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = { "a\\n", "a\\r", "a\\u2028", "a\\u2029", "a\\r\\n" })
+    void caretShouldMatchAfterFinalLineTerminatorOnlyInMultilineGroup(String value) {
+        String instance = "\"" + value + "\"";
+        assertTrue(REGISTRY.getSchema("{\"pattern\":\"(?m:^.*)$\"}").validate(instance, InputFormat.JSON).isEmpty());
+        assertTrue(REGISTRY.getSchema("{\"pattern\":\"(?m:^$)\"}").validate(instance, InputFormat.JSON).isEmpty());
+        assertFalse(REGISTRY.getSchema("{\"pattern\":\"^.*$\"}").validate(instance, InputFormat.JSON).isEmpty());
+        assertFalse(REGISTRY.getSchema("{\"pattern\":\"(?m:(?-m:^.*))$\"}").validate(instance, InputFormat.JSON)
+                .isEmpty());
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = { "\\n", "\\r", "\\u2028", "\\u2029" })
     void dotShouldMatchLineTerminatorInDotAllGroup(String value) {
         String instance = "\"" + value + "\"";

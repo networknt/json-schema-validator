@@ -30,7 +30,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 - Preserve parent-relative schema paths when `../` follows leading `./` segments or climbs above the starting directory, as in `file:a/../../schemas/main.json`.
 - Apply `propertyDependencies` only to string-valued properties, avoiding coercion and exceptions for other JSON types.
 - Do not collect property-name annotations at the corresponding property value location.
-- With `JoniRegularExpressionFactory`, `.` no longer matches a carriage return, a line separator (U+2028) or a paragraph separator (U+2029), as in ECMA-262. In a group with the multiline flag, such as `(?m:^a$)`, `$` now also matches before a line terminator. [#1543](https://github.com/networknt/json-schema-validator/issues/1543)
+- With `JoniRegularExpressionFactory`, `.` no longer matches a carriage return, a line separator (U+2028) or a paragraph separator (U+2029), as in ECMA-262. In a group with the multiline flag, such as `(?m:^a$)`, `$` now also matches before a line terminator and `^` now also matches at the end of the input after one. [#1543](https://github.com/networknt/json-schema-validator/issues/1543)
 - With `JoniRegularExpressionFactory`, comment groups `(?#...)` and groups that only set flags for the rest of the pattern, such as `(?i)`, are now invalid. A schema that uses one in `pattern` or `patternProperties` now fails to load with a `SchemaException`, and `format: regex` reports one as an error when format assertions are enabled. A group that sets flags for its own contents, such as `(?i:...)`, is still accepted. [#1543](https://github.com/networknt/json-schema-validator/issues/1543)
 
 ## 3.1.0- 2026-12-28

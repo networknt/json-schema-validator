@@ -82,15 +82,58 @@ public class RegularExpressionsTest {
     @ParameterizedTest
     @EnumSource(MultilineDollarAnchorInput.class)
     void dollarAnchorKeptInMultilineGroups(MultilineDollarAnchorInput input) {
-        String result = RegularExpressions.replaceDollarAnchors(input.regex, true);
+        String result = RegularExpressions.replaceAnchors(input.regex, true);
         assertEquals(input.result, result);
     }
 
     @ParameterizedTest
     @EnumSource(DollarAnchorInput.class)
     void dollarAnchorOutsideMultilineGroups(DollarAnchorInput input) {
-        String result = RegularExpressions.replaceDollarAnchors(input.regex, true);
+        String result = RegularExpressions.replaceAnchors(input.regex, true);
         assertEquals(input.result, result);
+    }
+
+    private static final String LINE_START = "(?<![^\\r\\n\\u2028\\u2029])";
+
+    enum MultilineCaretAnchorInput {
+        MULTILINE("(?m:^a)", "(?m:" + LINE_START + "a)"),
+        WITH_DOLLAR("(?m:^.*)$", "(?m:" + LINE_START + ".*)\\z"),
+        NOT_MULTILINE("^a", "^a"),
+        AFTER_MULTILINE("(?m:^a)^b", "(?m:" + LINE_START + "a)^b"),
+        OTHER_FLAG("(?i:^a)", "(?i:^a)"),
+        WITH_OTHER_FLAGS("(?im-s:^a)", "(?im-s:" + LINE_START + "a)"),
+        MULTILINE_OFF("(?-m:^a)", "(?-m:^a)"),
+        NESTED_OFF("(?m:^a(?-m:^b)^c)", "(?m:" + LINE_START + "a(?-m:^b)" + LINE_START + "c)"),
+        NESTED_ON("(?-m:^a(?m:^b)^c)", "(?-m:^a(?m:" + LINE_START + "b)^c)"),
+        NESTED_GROUPS("(?m:(^a)(?:^b)(?=^c)(?<!^d)(?<name>^e))", "(?m:(" + LINE_START + "a)(?:" + LINE_START + "b)(?="
+                + LINE_START + "c)(?<!" + LINE_START + "d)(?<name>" + LINE_START + "e))"),
+        ESCAPED("(?m:\\^a)", "(?m:\\^a)"),
+        ESCAPED_BACKSLASH("(?m:\\\\^a)", "(?m:\\\\" + LINE_START + "a)"),
+        NEGATED_CHARACTER_CLASS("(?m:[^a])", "(?m:[^a])"),
+        CHARACTER_CLASS("(?m:[a^])", "(?m:[a^])"),
+        AFTER_CHARACTER_CLASS("(?m:[^a]^b)", "(?m:[^a]" + LINE_START + "b)"),
+        ;
+
+        String regex;
+        String result;
+
+        MultilineCaretAnchorInput(String regex, String result) {
+            this.regex = regex;
+            this.result = result;
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(MultilineCaretAnchorInput.class)
+    void caretAnchorReplacedInMultilineGroups(MultilineCaretAnchorInput input) {
+        String result = RegularExpressions.replaceAnchors(input.regex, true);
+        assertEquals(input.result, result);
+    }
+
+    @Test
+    void caretAnchorKeptByDollarAnchors() {
+        assertEquals("(?m:^a)", RegularExpressions.replaceDollarAnchors("(?m:^a)"));
+        assertEquals("(?m:^a\\z)", RegularExpressions.replaceDollarAnchors("(?m:^a$)"));
     }
 
     private static final Map<String, String> CHARACTER_CLASSES;
