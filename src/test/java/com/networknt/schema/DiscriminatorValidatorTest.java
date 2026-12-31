@@ -16,19 +16,62 @@
 package com.networknt.schema;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.networknt.schema.dialect.Dialects;
+import com.networknt.schema.keyword.DiscriminatorState;
 
 /**
  * Test for discriminator.
  */
 class DiscriminatorValidatorTest {
+    @ParameterizedTest
+    @ValueSource(strings = { "#/components/schemas/Cat", "#/components/schemas%2FCat",
+            "#/components/schemas/C%61t", "#%2Fcomponents%2Fschemas%2FCat" })
+    void implicitDiscriminatorUsesTheDecodedReferenceName(String ref) {
+        SchemaRegistry registry = SchemaRegistry.withDialect(Dialects.getOpenApi31());
+        for (String keyword : List.of("oneOf", "anyOf")) {
+            Schema schema = registry.getSchema("""
+                    {"discriminator":{"propertyName":"kind"},
+                     "%s":[{"$ref":"%s"},{"$ref":"#/components/schemas/Dog"}],
+                     "components":{"schemas":{
+                       "Cat":{"properties":{"kind":{"const":"Cat"}}},
+                       "Dog":{"properties":{"kind":{"const":"Dog"}}}
+                     }}}
+                    """.formatted(keyword, ref));
+            List<Error> errors = schema.validate("{\"kind\":\"Cat\"}", InputFormat.JSON);
+            assertTrue(errors.isEmpty(), () -> keyword + " " + ref + " " + errors);
+        }
+    }
+
+    @Test
+    void discriminatorDecodesOnlyImplicitPointerNames() {
+        DiscriminatorState state = new DiscriminatorState();
+        state.setMappedSchema("Cat");
+        String ref = "pets.json#/components/schemas/C%61t";
+        assertTrue(state.matches(ref));
+        assertEquals(ref, state.getMatchedSchema());
+        assertFalse(state.matches("pets.json#/components/schemas/C%2561t"));
+        assertFalse(state.matches("pets.json#/components/schemas/Big~1Cat"));
+        assertFalse(state.matches("pets/C%61t"));
+        state.setMappedSchema("Big/Cat");
+        assertTrue(state.matches("#/components/schemas/Big~1Cat"));
+
+        state.setExplicitMapping(true);
+        state.setMappedSchema("pets.json#/components/schemas/Cat");
+        assertFalse(state.matches(ref));
+        state.setMappedSchema(ref);
+        assertTrue(state.matches(ref));
+    }
+
     /**
      * Issue 609.
      */
