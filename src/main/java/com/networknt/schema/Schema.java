@@ -20,8 +20,6 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -301,39 +299,27 @@ public class Schema implements Validator {
     }
 
     /**
-     * Find the schema node for $ref attribute.
+     * Looks up a local reference or bare JSON Pointer in this schema resource.
      *
-     * @param ref String
-     * @return JsonNode
+     * @param ref the reference
+     * @return the referenced node, or null for a missing pointer or another document
      */
     public JsonNode getRefSchemaNode(String ref) {
         Schema schema = findSchemaResourceRoot();
         JsonNode node = schema.getSchemaNode();
 
         String jsonPointer = ref;
-        String id = schema.getId();
-        if (!ref.startsWith("#") && id != null) {
-            // An empty fragment in the ID is not part of the document URI.
-            String documentId = id.endsWith("#") ? id.substring(0, id.length() - 1) : id;
-            if (!documentId.isEmpty() && ref.startsWith(documentId)) {
-                int boundary = documentId.length();
-                if (ref.length() == boundary || ref.charAt(boundary) == '#') {
-                    // A document match takes precedence over a bare pointer, including relative IDs.
-                    jsonPointer = ref.substring(boundary);
-                } else if (!ref.startsWith("/")) {
-                    // A shared URI prefix alone does not identify the same document.
-                    return null;
-                }
+        if (!ref.isEmpty() && !ref.startsWith("#")) {
+            // A document match takes precedence over a bare pointer, including relative IDs.
+            int hash = ref.indexOf('#');
+            String document = hash < 0 ? ref : ref.substring(0, hash);
+            if (schema.isCurrentDocument(document)) {
+                jsonPointer = ref.substring(document.length());
+            } else if (!ref.startsWith("/")) {
+                return null;
             }
         }
         boolean barePointer = jsonPointer.startsWith("/");
-        if (barePointer && !matchesLocalPointer(node, jsonPointer)) {
-            // A slash-leading URI reference to another document is ambiguous with a
-            // bare pointer, with or without a literal '#'. Only apply strict pointer
-            // rules if the string identifies a local node. Retain the historical
-            // Draft 4 id-based lookup for a missing local node.
-            return handleNullNode(ref, schema);
-        }
         boolean fragment = jsonPointer.startsWith("#");
         if (fragment) {
             jsonPointer = jsonPointer.substring(1);
@@ -343,6 +329,9 @@ public class Schema implements Validator {
             try {
                 jsonPointer = SchemaLocation.Fragment.decodePointer(jsonPointer);
             } catch (IllegalArgumentException e) {
+                if (barePointer && isMissingPointerCandidate(node, jsonPointer)) {
+                    return handleNullNode(ref, schema);
+                }
                 Error error = Error.builder().keyword(KeywordType.REF.getValue()).messageKey("internal.unresolvedRef")
                         .message("Reference {0} cannot be resolved").schemaLocation(schema.getSchemaLocation())
                         .arguments(ref).build();
@@ -356,16 +345,31 @@ public class Schema implements Validator {
         return node;
     }
 
-    private static boolean matchesLocalPointer(JsonNode node, String ref) {
-        // This is only an ambiguity check. The actual lookup below still uses the
-        // strict decoder, so a malformed local pointer cannot select a node.
-        try {
-            String pointer = URLDecoder.decode(ref.replace("+", "%2B"), StandardCharsets.UTF_8);
-            return !node.at(pointer).isMissingNode();
-        } catch (IllegalArgumentException e) {
-            // Malformed percent syntax is invalid in either interpretation.
-            // Let the strict decoder report the error, as for explicit fragments.
+    private boolean isCurrentDocument(String document) {
+        String id = getId();
+        if (id != null && id.endsWith("#")) {
+            id = id.substring(0, id.length() - 1);
+        }
+        // A slash-leading bare pointer must not become a document match just
+        // because the schema URI happens to have the same path.
+        if (document.equals(id)) {
             return true;
+        }
+        if (document.startsWith("/")) {
+            return false;
+        }
+        AbsoluteIri base = getSchemaLocation().getAbsoluteIri();
+        return base != null && base.equals(base.resolve(document));
+    }
+
+    private static boolean isMissingPointerCandidate(JsonNode node, String ref) {
+        // A slash-leading URI path may contain a bare tilde or non-UTF-8 octets.
+        // Only probe leniently after strict decoding fails, never for a valid pointer.
+        try {
+            return node.at(SchemaLocation.Fragment.decodePointerCandidate(ref)).isMissingNode();
+        } catch (IllegalArgumentException e) {
+            // Invalid percent syntax is an error for both interpretations.
+            return false;
         }
     }
 

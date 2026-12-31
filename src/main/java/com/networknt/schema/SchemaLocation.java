@@ -19,6 +19,7 @@ import java.net.URLDecoder;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
 import java.util.Objects;
@@ -219,22 +220,21 @@ public class SchemaLocation {
         /** An array index as in RFC 6901, short enough to fit an int */
         private static final Pattern INDEX = Pattern.compile("0|[1-9][0-9]{0,8}");
 
-        private static String percentDecode(String value) {
+        private static String percentDecode(String value, CodingErrorAction malformedInput) {
             int first = value.indexOf('%');
             if (first < 0) {
                 return value;
             }
             StringBuilder decoded = new StringBuilder(value.length()).append(value, 0, first);
             ByteBuffer bytes = ByteBuffer.allocate((value.length() - first) / 3);
-            CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder();
+            CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder().onMalformedInput(malformedInput);
             for (int i = first; i < value.length();) {
                 if (value.charAt(i) != '%') {
                     decoded.append(value.charAt(i++));
                     continue;
                 }
                 bytes.clear();
-                // Decode consecutive escaped octets together, rejecting invalid UTF-8
-                // instead of substituting U+FFFD and possibly selecting another key.
+                // Even a URI path must contain exactly two ASCII hex digits per escape.
                 do {
                     if (i + 2 >= value.length()) {
                         throw new IllegalArgumentException("Incomplete percent escape");
@@ -256,8 +256,14 @@ public class SchemaLocation {
             return value.startsWith("/") || value.regionMatches(true, 0, "%2F", 0, 3);
         }
 
+        // Only for checking whether a malformed bare pointer could name a local
+        // node. A replacement character must never select a node for the caller.
+        static String decodePointerCandidate(String value) {
+            return percentDecode(value, CodingErrorAction.REPLACE);
+        }
+
         static String decodePointer(String value) {
-            String pointer = percentDecode(value);
+            String pointer = percentDecode(value, CodingErrorAction.REPORT);
             // RFC 6901 allows only ~0 and ~1 as escapes within a reference token.
             for (int i = pointer.indexOf('~'); i >= 0; i = pointer.indexOf('~', i + 2)) {
                 if (i + 1 == pointer.length() || (pointer.charAt(i + 1) != '0' && pointer.charAt(i + 1) != '1')) {

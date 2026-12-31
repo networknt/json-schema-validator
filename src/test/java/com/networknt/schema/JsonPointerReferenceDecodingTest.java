@@ -261,10 +261,44 @@ class JsonPointerReferenceDecodingTest {
         }
     }
 
-    @Test
-    void malformedPercentSyntaxIsStillRejectedRatherThanTreatedAsUriPath() {
+    @ParameterizedTest
+    @ValueSource(strings = { "%GG", "%-0", "%+1", "%\uFF13\uFF11", "%", "%F", "%FF/%-0" })
+    void malformedPercentSyntaxIsStillRejectedRatherThanTreatedAsUriPath(String escape) {
         Schema schema = registry().getSchema("{\"$id\":\"https://e.com/a\"}");
-        assertThrows(InvalidSchemaRefException.class, () -> schema.getRefSchemaNode("/other/%GG"));
-        assertThrows(InvalidSchemaRefException.class, () -> schema.getRefSchemaNode("/other/%GG#"));
+        for (String ref : new String[] { "/other/" + escape, "/other/" + escape + "#", "#/other/" + escape }) {
+            InvalidSchemaRefException error = assertThrows(InvalidSchemaRefException.class,
+                    () -> schema.getRefSchemaNode(ref), ref);
+            assertTrue(error.getMessage().contains(ref));
+            assertInstanceOf(IllegalArgumentException.class, error.getCause());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "https://e.com/b#/$defs/b", "other.json#/$defs/b", "https://e.com/b", "other.json" })
+    void unrelatedDocumentsDoNotSelectTheCurrentRoot(String ref) {
+        Schema schema = registry().getSchema("{\"$id\":\"https://e.com/a\",\"$defs\":{\"b\":true}}");
+        assertNull(schema.getRefSchemaNode(ref));
+        assertSame(schema.getSchemaNode(), schema.getRefSchemaNode(""));
+    }
+
+    @Test
+    void lookupDistinguishesSameDocumentReferencesFromBarePointers() {
+        Schema schema = registry().getSchema(SchemaLocation.of("https://e.com/root.json"),
+                "{\"$id\":\"a\",\"a\":false,\"$defs\":{\"b\":true}}", InputFormat.JSON);
+        JsonNode root = schema.getSchemaNode();
+        for (String document : new String[] { "a", "./a", "https://e.com/a" }) {
+            assertSame(root, schema.getRefSchemaNode(document));
+            assertSame(root.at("/$defs/b"), schema.getRefSchemaNode(document + "#/$defs/b"));
+        }
+        assertSame(root.at("/a"), schema.getRefSchemaNode("/a"));
+        assertNull(schema.getRefSchemaNode("https://e.com/b#/$defs/b"));
+    }
+
+    @Test
+    void barePointerDecodesExactlyOnce() {
+        Schema schema = registry().getSchema("{\"$defs\":" + DEFINITIONS + "}");
+        assertSame(schema.getSchemaNode().at("/$defs/%2F"), schema.getRefSchemaNode("/$defs/%252F"));
+        assertSame(schema.getSchemaNode().at("/$defs/a+b"), schema.getRefSchemaNode("/$defs/a+b"));
+        assertSame(schema.getSchemaNode().at("/$defs/a~1b"), schema.getRefSchemaNode("/$defs/a%7E1b"));
     }
 }
