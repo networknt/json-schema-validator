@@ -404,8 +404,13 @@ public class Error {
                 }
                 if (this.message.contains("{")) {
                     messageSupplier = new CachingSupplier<>(() -> {
-                        MessageFormat format = new MessageFormat(this.message);
-                        return format.format(getMessageArguments());
+                        try {
+                            MessageFormat format = new MessageFormat(this.message);
+                            return format.format(getMessageArguments());
+                        } catch (IllegalArgumentException e) {
+                            // The braces are part of the text, not arguments
+                            return this.message;
+                        }
                     });
                 } else {
                     messageSupplier = message::toString;
