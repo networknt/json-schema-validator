@@ -91,9 +91,22 @@ public class ItemWalkHandler extends AbstractWalkHandler {
      * @return true if the walk can directly evaluate the item
      */
     public static boolean isNoOp(WalkHandler handler) {
-        return handler.getClass() == WalkConfig.NoOpWalkHandler.class
-                || (handler instanceof ItemWalkHandler item && item.defaultLifecycle && item.defaultEventFactory
-                        && (item.itemWalkListeners == null || item.itemWalkListeners.isEmpty()));
+        if (handler.getClass() == WalkConfig.NoOpWalkHandler.class) {
+            return true;
+        }
+        ItemWalkHandler item = defaultLifecycleHandler(handler);
+        return item != null && item.defaultEventFactory
+                && (item.itemWalkListeners == null || item.itemWalkListeners.isEmpty());
+    }
+
+    private static ItemWalkHandler defaultLifecycleHandler(WalkHandler handler) {
+        if (handler instanceof ItemWalkHandler) {
+            ItemWalkHandler item = (ItemWalkHandler) handler;
+            if (item.defaultLifecycle) {
+                return item;
+            }
+        }
+        return null;
     }
 
     @Override
@@ -134,7 +147,7 @@ public class ItemWalkHandler extends AbstractWalkHandler {
         }
         // Only handlers inheriting the default implementation can use the
         // per-visit tracking directly. Preserve custom callback dispatch.
-        ItemWalkHandler standard = handler instanceof ItemWalkHandler item && item.defaultLifecycle ? item : null;
+        ItemWalkHandler standard = defaultLifecycleHandler(handler);
         // Retain the actual listener references for this visit, even if a start
         // or end callback modifies the registered list.
         List<WalkListener> listeners = standard == null || standard.itemWalkListeners == null
