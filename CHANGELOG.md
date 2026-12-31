@@ -45,6 +45,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- With Draft 7, `contentMediaType: application/json` now rejects empty or whitespace-only strings, including after Base64 decoding. [#1546](https://github.com/networknt/json-schema-validator/pull/1546)
 - Validating walks now traverse `unevaluatedProperties` subschemas so nested defaults and child listeners work. Child schemas receive the original instance root, and listeners can add sibling properties during traversal. [#1539](https://github.com/networknt/json-schema-validator/pull/1539)
 - The `date` format now rejects signed or extended year representations such as `+02024-02-29`, even when their numeric year is within 0000-9999, as required by RFC 3339.
 - `$ref` now distinguishes percent escapes from literal text and control characters from backslash sequences in `$defs` and `definitions`. A malformed reference such as `#/$defs/100%` now throws `InvalidSchemaRefException` even when a definition named `100%` exists. [#1531](https://github.com/networknt/json-schema-validator/issues/1531)
