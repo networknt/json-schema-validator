@@ -26,6 +26,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.Callable;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.networknt.schema.AbsoluteIri;
 import com.networknt.schema.Schema;
@@ -99,5 +101,52 @@ class ClasspathResourceLoaderTcclTest {
         InputStreamSource source = loader.getResource(AbsoluteIri.of("classpath:" + META_SCHEMA_RESOURCE));
         assertNotNull(source);
         assertThrows(FileNotFoundException.class, source::getInputStream);
+    }
+
+    private static ClassLoader classLoaderWithResource(String resourceName) {
+        return new ClassLoader(null) {
+            @Override
+            public InputStream getResourceAsStream(String name) {
+                return resourceName.equals(name) ? new ByteArrayInputStream(new byte[] { 42 }) : null;
+            }
+        };
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "classpath:", "classpath:/", "classpath://", "classpath:///",
+            "resource:", "resource:/", "resource://", "resource:///" })
+    void explicitClassLoaderResolvesOnlyRequestedResource(String prefix) throws Exception {
+        ClasspathResourceLoader loader = new ClasspathResourceLoader(() -> classLoaderWithResource("schema.json"));
+        try (InputStream in = loader.getResource(AbsoluteIri.of(prefix + "schema.json")).getInputStream()) {
+            assertEquals(42, in.read());
+        }
+        InputStreamSource missing = loader.getResource(AbsoluteIri.of(prefix + "xschema.json"));
+        assertThrows(FileNotFoundException.class, missing::getInputStream);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "classpath:", "classpath:/", "classpath://", "classpath:///",
+            "resource:", "resource:/", "resource://", "resource:///" })
+    void ownClassLoaderFallbackResolvesOnlyRequestedResource(String prefix) throws Exception {
+        withContextClassLoader(blindClassLoader(), () -> {
+            ClasspathResourceLoader loader = ClasspathResourceLoader.getInstance();
+            try (InputStream in = loader.getResource(AbsoluteIri.of(prefix + META_SCHEMA_RESOURCE)).getInputStream()) {
+                assertNotNull(in);
+            }
+            InputStreamSource missing = loader.getResource(AbsoluteIri.of(prefix + "x" + META_SCHEMA_RESOURCE));
+            assertThrows(FileNotFoundException.class, missing::getInputStream);
+            return null;
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "classpath:", "classpath:/", "classpath://", "classpath:///",
+            "resource:", "resource:/", "resource://", "resource:///" })
+    void emptyResourcePathThrowsFileNotFoundException(String iri) {
+        for (ClassLoader cl : new ClassLoader[] { blindClassLoader(), classLoaderWithResource("") }) {
+            ClasspathResourceLoader loader = new ClasspathResourceLoader(() -> cl);
+            InputStreamSource source = loader.getResource(AbsoluteIri.of(iri));
+            assertThrows(FileNotFoundException.class, source::getInputStream);
+        }
     }
 }
