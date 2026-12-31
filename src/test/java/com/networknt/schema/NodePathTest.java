@@ -19,10 +19,16 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import com.networknt.schema.path.NodePath;
 import com.networknt.schema.path.PathType;
@@ -136,5 +142,80 @@ class NodePathTest {
         path = root.append("allOf");
         other = root.append("allOf").append(0).append("items");
         assertFalse(path.startsWith(other.getParent()));
+    }
+
+    @ParameterizedTest
+    @EnumSource(PathType.class)
+    void compareToDistinguishesArrayIndexesAndPropertyNames(PathType type) {
+        NodePath root = new NodePath(type);
+        NodePath arrayIndex = root.append(0);
+        NodePath property = root.append("0");
+        assertNotEquals(arrayIndex, property);
+        assertNotEquals(0, arrayIndex.compareTo(property));
+        assertEquals(-Integer.signum(arrayIndex.compareTo(property)), Integer.signum(property.compareTo(arrayIndex)));
+
+        Map<NodePath, String> sorted = new TreeMap<>();
+        sorted.put(arrayIndex.append("name"), "array");
+        sorted.put(property.append("name"), "object");
+        assertEquals(2, sorted.size());
+        assertEquals("array", sorted.get(root.append(0).append("name")));
+        assertEquals("object", sorted.get(root.append("0").append("name")));
+    }
+
+    @Test
+    void compareToDistinguishesPathTypes() {
+        List<NodePath> paths = new ArrayList<>();
+        for (PathType type : PathType.values()) {
+            NodePath root = new NodePath(type);
+            paths.add(root);
+            paths.add(root.append("name"));
+        }
+        assertEquals(new HashSet<>(paths), new TreeSet<>(paths));
+        assertEquals(paths.size(), new TreeSet<>(paths).size());
+    }
+
+    @Test
+    void compareToPreservesExistingNameAndDepthOrdering() {
+        NodePath root = new NodePath(PathType.JSON_POINTER);
+        assertTrue(root.append(10).compareTo(root.append(2)) < 0);
+        assertTrue(root.append("z").compareTo(root.append("a").append("a")) < 0);
+        // A collision in an ancestor must not override the ordering of later names.
+        assertTrue(root.append(0).append("z").compareTo(root.append("0").append("a")) > 0);
+        NodePath legacy = new NodePath(PathType.LEGACY);
+        assertTrue(root.append("a").compareTo(legacy.append("z")) < 0);
+    }
+
+    @Test
+    void compareToIsConsistentForMixedPaths() {
+        List<NodePath> paths = new ArrayList<>();
+        for (PathType type : PathType.values()) {
+            NodePath root = new NodePath(type);
+            Collections.addAll(paths, root, root.append(""), root.append("0"), root.append(0), root.append("01"),
+                    root.append(10), root.append("10"), root.append("a"), root.append(0).append("x"),
+                    root.append("0").append("x"), root.append("0").append(0), root.append(0).append("0"),
+                    new NodePath(type).append(0));
+        }
+        for (NodePath left : paths) {
+            for (NodePath right : paths) {
+                int comparison = left.compareTo(right);
+                assertEquals(left.equals(right), comparison == 0);
+                assertEquals(-Integer.signum(comparison), Integer.signum(right.compareTo(left)));
+                int previousOrder = Integer.compare(left.getNameCount(), right.getNameCount());
+                for (int i = 0; previousOrder == 0 && i < left.getNameCount(); i++) {
+                    previousOrder = left.getName(i).compareTo(right.getName(i));
+                }
+                if (previousOrder != 0) {
+                    assertEquals(Integer.signum(previousOrder), Integer.signum(comparison));
+                }
+            }
+        }
+        TreeSet<NodePath> sorted = new TreeSet<>(paths);
+        assertEquals(new HashSet<>(paths), sorted);
+        List<NodePath> ordered = new ArrayList<>(sorted);
+        for (int i = 0; i < ordered.size(); i++) {
+            for (int j = i + 1; j < ordered.size(); j++) {
+                assertTrue(ordered.get(i).compareTo(ordered.get(j)) < 0);
+            }
+        }
     }
 }
