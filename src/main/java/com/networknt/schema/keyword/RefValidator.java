@@ -46,9 +46,8 @@ public class RefValidator extends BaseKeywordValidator {
         this.schema = getRefSchema(parentSchema, schemaContext, refValue);
     }
 
-    static SchemaRef getRefSchema(Schema parentSchema, SchemaContext schemaContext, String refValue) {
-        // The evaluationPath is used to derive the keywordLocation
-        final String refValueOriginal = refValue;
+    static SchemaRef getRefSchema(Schema referringSchema, SchemaContext schemaContext, String refValue) {
+        Schema base = referenceBase(referringSchema);
 
         if (!refValue.startsWith(REF_CURRENT)) {
             // This will be the uri extracted from the refValue (this may be a relative or absolute uri).
@@ -62,7 +61,7 @@ public class RefValidator extends BaseKeywordValidator {
 
             // This will determine the correct absolute uri for the refUri. This decision will take into
             // account the current uri of the parent schema.
-            String schemaUriFinal = resolve(parentSchema, refUri);
+            String schemaUriFinal = SchemaLocation.resolve(base.getSchemaLocation(), refUri);
             SchemaLocation schemaLocation = SchemaLocation.of(schemaUriFinal);
             String fragment = index < 0 ? null : refValue.substring(index);
             boolean validateLoadedSchema = fragment == null || !SchemaLocation.Fragment.isJsonPointerFragment(fragment);
@@ -75,23 +74,20 @@ public class RefValidator extends BaseKeywordValidator {
                         copySchemaResources(schemaContext, schemaResource);
                     }
                 }
-                if (index < 0) {
-                    if (schemaResource == null) {
-                        return null;
-                    }
+                if (fragment == null || SchemaLocation.Fragment.isDocumentFragment(fragment)) {
                     return schemaResource;
                 } else {
-                    String newRefValue = fragment;
-                    String find = schemaLocation.getAbsoluteIri() + newRefValue;
-                    Schema findSchemaResource = schemaContext.getSchemaResources().get(find);
+                    // Resolve the document only once. Reapplying a relative path to the loaded
+                    // resource or its parent's base can alias another document's cache entry.
+                    String schemaReference = schemaLocation.getAbsoluteIri() + fragment;
+                    Schema findSchemaResource = schemaContext.getSchemaResources().get(schemaReference);
                     if (findSchemaResource == null) {
-                        findSchemaResource = schemaContext.getDynamicAnchors().get(find); 
+                        findSchemaResource = schemaContext.getDynamicAnchors().get(schemaReference);
                     }
                     if (findSchemaResource != null) {
                         schemaResource = findSchemaResource;   
                     } else {
-                        schemaResource = getSchema(schemaResource, schemaContext, newRefValue, refValueOriginal
-                                );
+                        schemaResource = getSchema(schemaResource, schemaContext, schemaReference, fragment, refValue);
                     }
                     if (schemaResource == null) {
                         return null;
@@ -101,7 +97,7 @@ public class RefValidator extends BaseKeywordValidator {
             }, schemaContext.getSchemaRegistryConfig().isCacheRefs()));
             
         } else if (SchemaLocation.Fragment.isAnchorFragment(refValue)) {
-            String absoluteIri = resolve(parentSchema, refValue);
+            String absoluteIri = SchemaLocation.resolve(base.getSchemaLocation(), refValue);
             // Schema resource needs to update the parent and evaluation path
             return new SchemaRef(getSupplier(() -> {
                 Schema schemaResource = schemaContext.getSchemaResources().get(absoluteIri);
@@ -109,7 +105,7 @@ public class RefValidator extends BaseKeywordValidator {
                     schemaResource = schemaContext.getDynamicAnchors().get(absoluteIri);
                 }
                 if (schemaResource == null) {
-                    schemaResource = getSchema(parentSchema, schemaContext, refValue, refValueOriginal);
+                    schemaResource = getSchema(base, schemaContext, absoluteIri, refValue, refValue);
                 }
                 if (schemaResource == null) {
                     return null;
@@ -119,11 +115,12 @@ public class RefValidator extends BaseKeywordValidator {
         }
         if (refValue.equals(REF_CURRENT)) {
             return new SchemaRef(
-                    getSupplier(() -> parentSchema.findSchemaResourceRoot(),
+                    getSupplier(base::findSchemaResourceRoot,
                             schemaContext.getSchemaRegistryConfig().isCacheRefs()));
         }
+        String schemaReference = SchemaLocation.resolve(base.getSchemaLocation(), refValue);
         return new SchemaRef(getSupplier(
-                () -> getSchema(parentSchema, schemaContext, refValue, refValueOriginal),
+                () -> getSchema(base, schemaContext, schemaReference, refValue, refValue),
                 schemaContext.getSchemaRegistryConfig().isCacheRefs()));
     }
 
@@ -146,22 +143,17 @@ public class RefValidator extends BaseKeywordValidator {
         }
     }
     
-    private static String resolve(Schema parentSchema, String refValue) {
-        // $ref prevents a sibling $id from changing the base uri
-        Schema base = parentSchema;
+    private static Schema referenceBase(Schema parentSchema) {
+        // Through Draft 7, $ref ignores a sibling id for both cache lookup and traversal.
         if (parentSchema.getId() != null && parentSchema.getParentSchema() != null && parentSchema.getSchemaContext()
                 .getDialect().getSpecificationVersion().getOrder() <= SpecificationVersion.DRAFT_7.getOrder()) {
-            base = parentSchema.getParentSchema();
+            return parentSchema.getParentSchema();
         }
-        return SchemaLocation.resolve(base.getSchemaLocation(), refValue);
+        return parentSchema;
     }
 
-    private static Schema getSchema(Schema parent,
-                                                  SchemaContext schemaContext,
-                                                  String refValue,
-                                                  String refValueOriginal
-                                                  ) {
-        String schemaReference = resolve(parent, refValueOriginal);
+    private static Schema getSchema(Schema parent, SchemaContext schemaContext, String schemaReference,
+            String fragmentValue, String refValueOriginal) {
         // ConcurrentHashMap computeIfAbsent does not allow calls that result in a
         // recursive update to the map.
         // The getSubSchema potentially recurses to call back to getJsonSchema again
@@ -170,7 +162,7 @@ public class RefValidator extends BaseKeywordValidator {
             // This should be processing json pointer fragments only
             NodePath fragment;
             try {
-                fragment = SchemaLocation.Fragment.of(refValue);
+                fragment = SchemaLocation.Fragment.ofReference(fragmentValue);
             } catch (IllegalArgumentException e) {
                 Error error = Error.builder().keyword(KeywordType.REF.getValue()).messageKey("internal.unresolvedRef")
                         .message("Reference {0} cannot be resolved").schemaLocation(parent.getSchemaLocation())

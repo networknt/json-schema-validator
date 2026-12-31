@@ -18,10 +18,12 @@ package com.networknt.schema;
 
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.function.Supplier;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.networknt.schema.dialect.Dialect;
 import com.networknt.schema.keyword.KeywordValidator;
+import com.networknt.schema.utils.ThreadSafeCachingSupplier;
 
 /**
  * The schema context associated with a schema and all its validators.
@@ -33,6 +35,7 @@ public class SchemaContext {
     private final ConcurrentMap<String, Schema> schemaResources;
     private final ConcurrentMap<String, Schema> dynamicAnchors;
     private volatile JsonNode documentContainer;
+    private Supplier<Schema> documentSchema;
     
     /**
      * When set to true, support for discriminators is enabled for validations of
@@ -138,8 +141,17 @@ public class SchemaContext {
     }
 
     /** Marks the container before constructing the document used to resolve a fragment. */
-    void setDocumentContainer(JsonNode documentContainer) {
+    void setDocumentContainer(JsonNode documentContainer, SchemaLocation retrievalLocation) {
+        // A pointer can select a schema inside a non-schema document. Only build a
+        // checked root if a reference actually selects it. Use the original location
+        // so a relative $id is resolved once, without fetching the ID as a new URI.
+        this.documentSchema = new ThreadSafeCachingSupplier<>(() -> schemaRegistry.doCreate(
+                new SchemaContext(dialect, schemaRegistry), retrievalLocation, documentContainer, null, true));
         this.documentContainer = documentContainer;
+    }
+
+    Schema asReferenceTarget(Schema schema) {
+        return isDocumentContainer(schema) ? documentSchema.get() : schema;
     }
 
     public String resolveSchemaId(JsonNode schemaNode) {

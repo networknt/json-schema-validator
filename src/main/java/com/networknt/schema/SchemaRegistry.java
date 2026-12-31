@@ -510,7 +510,7 @@ public class SchemaRegistry {
         return doCreate(schemaContext, schemaLocation, schemaNode, parentSchema, false);
     }
 
-    private Schema doCreate(SchemaContext schemaContext, SchemaLocation schemaLocation,
+    Schema doCreate(SchemaContext schemaContext, SchemaLocation schemaLocation,
             JsonNode schemaNode, Schema parentSchema, boolean suppressSubSchemaRetrieval) {
         return doCreate(schemaContext, schemaLocation, schemaNode, parentSchema, suppressSubSchemaRetrieval, true);
     }
@@ -848,19 +848,19 @@ public class SchemaRegistry {
                     // Schema without fragment
                     SchemaContext schemaContext = new SchemaContext(dialect, this);
                     if (!validateLoadedSchema) {
-                        schemaContext.setDocumentContainer(schemaNode);
+                        schemaContext.setDocumentContainer(schemaNode, schemaUri);
                     }
                     return doCreate(schemaContext, schemaUri, schemaNode, null,
                             true /* retrieved via id, resolving will not change anything */, validateLoadedSchema);
                 } else {
                     // Schema with fragment pointing to sub schema
                     final SchemaContext schemaContext = createSchemaContext(schemaNode);
+                    SchemaLocation documentLocation = new SchemaLocation(schemaUri.getAbsoluteIri());
                     // Keep document keyword processing for reference resolution, but do not
                     // report its unknown fields as unknown keywords of the selected schema.
                     if (PathType.JSON_POINTER.equals(schemaUri.getFragment().getPathType())) {
-                        schemaContext.setDocumentContainer(schemaNode);
+                        schemaContext.setDocumentContainer(schemaNode, documentLocation);
                     }
-                    SchemaLocation documentLocation = new SchemaLocation(schemaUri.getAbsoluteIri());
                     Schema document = doCreate(schemaContext, documentLocation, schemaNode, null,
                             false, false);
                     return document.getRefSchema(schemaUri.getFragment());

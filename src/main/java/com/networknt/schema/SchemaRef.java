@@ -29,6 +29,7 @@ public class SchemaRef {
     }
 
     public Schema getSchema() {
-        return this.schemaSupplier.get();
+        Schema schema = this.schemaSupplier.get();
+        return schema == null ? null : schema.getSchemaContext().asReferenceTarget(schema);
     }
 }

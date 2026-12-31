@@ -124,6 +124,21 @@ class Issue1325Test {
                 () -> reference(registry, uri + "#/components/schemas/Bad").initializeValidators());
     }
 
+    @ParameterizedTest
+    @CsvSource({ "''", "#", "#root" })
+    void pointerAndDirectReferencesInOneSchemaKeepSeparateRootChecks(String suffix) {
+        String uri = "https://example.com/root.json";
+        String data = "{\"$anchor\":\"root\",\"unknownField\":true,\"$defs\":{\"T\":{\"type\":\"integer\"}}}";
+        Dialect strict = Dialect.builder(Dialects.getDraft202012())
+                .unknownKeywordFactory(DisallowUnknownKeywordFactory.getInstance()).build();
+        SchemaRegistry registry = SchemaRegistry.withDialect(strict, builder -> builder
+                .resourceLoaders(loaders -> loaders.resources(Collections.singletonMap(uri, data))));
+        Schema schema = registry.getSchema("{\"properties\":{\"item\":{\"$ref\":\"" + uri + "#%2F$defs%2FT\"},"
+                + "\"direct\":{\"$ref\":\"" + uri + suffix + "\"}}}");
+        assertTrue(schema.validate("{\"item\":1}", InputFormat.JSON).isEmpty());
+        assertThrows(InvalidSchemaException.class, () -> schema.validate("{\"direct\":1}", InputFormat.JSON));
+    }
+
     @Test
     void anchorAndWholeDocumentReferencesKeepRootDiagnostics() {
         for (String fragment : Arrays.asList("", "#", "#root")) {
@@ -191,7 +206,7 @@ class Issue1325Test {
             }
         };
         JsonNode node = registry.readTree("{\"nullable\":true,\"discriminator\":{\"propertyName\":\"kind\"}}", InputFormat.JSON);
-        context.setDocumentContainer(node);
+        context.setDocumentContainer(node, SchemaLocation.DOCUMENT);
         Schema schema = registry.create(context, SchemaLocation.DOCUMENT, node, null);
         assertEquals(1, schema.getValidators().size());
         assertInstanceOf(DiscriminatorValidator.class, schema.getValidators().get(0));

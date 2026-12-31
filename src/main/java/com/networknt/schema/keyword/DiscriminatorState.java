@@ -16,6 +16,8 @@
 
 package com.networknt.schema.keyword;
 
+import com.networknt.schema.SchemaLocation;
+
 /**
  * Discriminator state for an instance location.
  */
@@ -207,13 +209,16 @@ public class DiscriminatorState {
          */
         if (mappedSchema.startsWith(".")) {
             return refSchema.equals(mappedSchema);
-        } else {
-            int found = refSchema.lastIndexOf('/');
-            if (found == -1) {
-                return refSchema.equals(mappedSchema);
-            } else {
-                return refSchema.substring(found + 1).equals(mappedSchema);
+        }
+        int hash = refSchema.indexOf('#');
+        // Plain component names need no parsing. Decode only the fragment, so
+        // escaped delimiters in the document URI cannot change the schema name.
+        if (hash >= 0 && (refSchema.indexOf('%', hash) >= 0 || refSchema.indexOf('~', hash) >= 0)) {
+            String fragment = refSchema.substring(hash);
+            if (SchemaLocation.Fragment.isJsonPointerFragment(fragment)) {
+                return mappedSchema.equals(SchemaLocation.Fragment.ofReference(fragment).getName(-1));
             }
         }
+        return refSchema.substring(refSchema.lastIndexOf('/') + 1).equals(mappedSchema);
     }
 }
