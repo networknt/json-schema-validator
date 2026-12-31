@@ -66,4 +66,15 @@ class ContentSchemaValidatorTest {
         String expected = "{\"valid\":true,\"details\":[{\"valid\":true,\"evaluationPath\":\"\",\"schemaLocation\":\"#\",\"instanceLocation\":\"\",\"annotations\":{\"contentMediaType\":\"application/jwt\",\"contentSchema\":{\"type\":\"array\",\"minItems\":2,\"prefixItems\":[{\"const\":{\"typ\":\"JWT\",\"alg\":\"HS256\"}},{\"type\":\"object\",\"required\":[\"iss\",\"exp\"],\"properties\":{\"iss\":{\"type\":\"string\"},\"exp\":{\"type\":\"integer\"}}}]}}}]}";
         assertEquals(expected, output);
     }
+
+    @Test
+    void emptyStringIsNotJson() {
+        String schemaData = "{\"contentMediaType\": \"application/json\"}";
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7).getSchema(schemaData);
+
+        assertEquals(1, schema.validate("\"\"", InputFormat.JSON).size());
+        assertEquals(1, schema.validate("\"  \"", InputFormat.JSON).size());
+        assertEquals(0, schema.validate("\"{}\"", InputFormat.JSON).size());
+        assertEquals(0, schema.validate("\"null\"", InputFormat.JSON).size());
+    }
 }

@@ -73,11 +73,10 @@ public class ContentMediaTypeValidator extends BaseKeywordValidator {
             }
             // Validate the json
             try {
-                JsonMapperFactory.getInstance().readTree(data);
+                return !JsonMapperFactory.getInstance().readTree(data).isMissingNode();
             } catch (JacksonException e) {
                 return false;
             }
-            return true;
         }
         else if (!PATTERN.matcher(this.contentMediaType).matches()) {
             return false;
