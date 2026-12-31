@@ -350,33 +350,35 @@ public class ExecutionContext {
     }
 
     /**
-     * Evaluates a loose singleton array unless the same schema is already
-     * treating the same instance as a singleton on the active descent.
+     * Enters a loose singleton array unless the same schema is already treating
+     * the same instance as a singleton on the active descent.
      * Unlike real array items, singleton descent does not consume an instance.
+     * A successful entry must be paired with {@link #exitSingletonArray()} in a finally block.
      *
      * @param schema schema owning the array keyword
      * @param node the original non-array instance
      * @param rootNode the root of the instance being evaluated
      * @param instanceLocation the original instance location before singleton descent
-     * @param action the singleton evaluation
+     * @return true if the singleton evaluation was entered
      */
-    public void withSingletonArray(Schema schema, JsonNode node, JsonNode rootNode, NodePath instanceLocation,
-            Runnable action) {
+    public boolean enterSingletonArray(Schema schema, JsonNode node, JsonNode rootNode, NodePath instanceLocation) {
         for (SingletonFrame frame = singletonFrame; frame != null; frame = frame.parent) {
             // Jackson can share the same scalar node between distinct instance locations.
             if (frame.node == node && frame.rootNode == rootNode
                     && (frame.instanceLocation.equals(instanceLocation) || frame.containsItem(instanceLocation))
                     && sameSingletonSchema(frame.schema, schema)) {
-                return;
+                return false;
             }
         }
-        SingletonFrame parent = singletonFrame;
-        singletonFrame = new SingletonFrame(schema, node, rootNode, instanceLocation, parent);
-        try {
-            action.run();
-        } finally {
-            singletonFrame = parent;
-        }
+        singletonFrame = new SingletonFrame(schema, node, rootNode, instanceLocation, singletonFrame);
+        return true;
+    }
+
+    /**
+     * Exits a successfully entered singleton evaluation.
+     */
+    public void exitSingletonArray() {
+        singletonFrame = singletonFrame.parent;
     }
 
     private static boolean sameSingletonSchema(Schema first, Schema second) {

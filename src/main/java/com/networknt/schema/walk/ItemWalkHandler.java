@@ -26,8 +26,12 @@ import com.networknt.schema.Error;
 
 import java.util.AbstractList;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.ConcurrentModificationException;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * A {@link WalkHandler} for walking items.
@@ -35,9 +39,61 @@ import java.util.function.Consumer;
 public class ItemWalkHandler extends AbstractWalkHandler {
 
     private final List<WalkListener> itemWalkListeners;
+    private final boolean defaultLifecycle;
+    private final boolean defaultEventFactory;
 
     public ItemWalkHandler(List<WalkListener> itemWalkListeners) {
         this.itemWalkListeners = itemWalkListeners;
+        this.defaultLifecycle = inheritsDefaultLifecycle(getClass());
+        this.defaultEventFactory = inheritsDefaultEventFactory(getClass());
+    }
+
+    // Determine this once per handler, including anonymous subclasses which simply
+    // inherit the callbacks. An override of any lifecycle hook must still be invoked.
+    private static boolean inheritsDefaultLifecycle(Class<?> handlerClass) {
+        for (Class<?> type = handlerClass; type != ItemWalkHandler.class; type = type.getSuperclass()) {
+            if (declares(type, "preWalk", ExecutionContext.class, String.class, JsonNode.class,
+                    JsonNode.class, NodePath.class, Schema.class, KeywordValidator.class)
+                    || declares(type, "postWalk", ExecutionContext.class, String.class, JsonNode.class,
+                            JsonNode.class, NodePath.class, Schema.class, KeywordValidator.class, List.class)
+                    || declares(type, "runPreWalkListeners", List.class, WalkEvent.class)
+                    || declares(type, "runPostWalkListeners", List.class, WalkEvent.class, List.class)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean inheritsDefaultEventFactory(Class<?> handlerClass) {
+        for (Class<?> type = handlerClass; type != ItemWalkHandler.class; type = type.getSuperclass()) {
+            if (declares(type, "constructWalkEvent", ExecutionContext.class, String.class, JsonNode.class,
+                    JsonNode.class, NodePath.class, Schema.class, KeywordValidator.class)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean declares(Class<?> type, String name, Class<?>... parameters) {
+        try {
+            type.getDeclaredMethod(name, parameters);
+            return true;
+        } catch (NoSuchMethodException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Returns whether the handler has no callbacks to invoke.
+     * A custom handler is never bypassed, even when its listener list is empty.
+     *
+     * @param handler configured item handler
+     * @return true if the walk can directly evaluate the item
+     */
+    public static boolean isNoOp(WalkHandler handler) {
+        return handler.getClass() == WalkConfig.NoOpWalkHandler.class
+                || (handler instanceof ItemWalkHandler item && item.defaultLifecycle && item.defaultEventFactory
+                        && (item.itemWalkListeners == null || item.itemWalkListeners.isEmpty()));
     }
 
     @Override
@@ -72,15 +128,17 @@ public class ItemWalkHandler extends AbstractWalkHandler {
     public static void walkItem(ExecutionContext context, String keyword, JsonNode node, JsonNode rootNode,
             NodePath location, Schema schema, KeywordValidator validator, Runnable action) {
         WalkHandler handler = context.getWalkConfig().getItemWalkHandler();
-        // A subclass may override preWalk/postWalk, so only the standard handler
-        // is dispatched through its registered listeners directly.
-        ItemWalkHandler standard = handler.getClass() == ItemWalkHandler.class ? (ItemWalkHandler) handler : null;
-        if (handler == WalkConfig.NoOpWalkHandler.getInstance()
-                || (standard != null && (standard.itemWalkListeners == null || standard.itemWalkListeners.isEmpty()))) {
+        if (isNoOp(handler)) {
             action.run();
             return;
         }
-
+        // Only handlers inheriting the default implementation can use the
+        // per-visit tracking directly. Preserve custom callback dispatch.
+        ItemWalkHandler standard = handler instanceof ItemWalkHandler item && item.defaultLifecycle ? item : null;
+        // Retain the actual listener references for this visit, even if a start
+        // or end callback modifies the registered list.
+        List<WalkListener> listeners = standard == null || standard.itemWalkListeners == null
+                ? List.of() : new ArrayList<>(standard.itemWalkListeners);
         int started = 0;
         int currentErrors = context.getErrors().size();
         FailFastAssertionException failure = null;
@@ -88,7 +146,7 @@ public class ItemWalkHandler extends AbstractWalkHandler {
             boolean execute = true;
             if (standard != null) {
                 WalkEvent event = standard.constructWalkEvent(context, keyword, node, rootNode, location, schema, validator);
-                for (WalkListener listener : standard.itemWalkListeners) {
+                for (WalkListener listener : listeners) {
                     // Count even the listener whose start callback throws.
                     started++;
                     WalkFlow flow = listener.onWalkStart(event);
@@ -122,7 +180,7 @@ public class ItemWalkHandler extends AbstractWalkHandler {
             WalkEvent event = standard.constructWalkEvent(context, keyword, node, rootNode, location, schema, validator);
             for (int i = 0; i < started; i++) {
                 try {
-                    standard.itemWalkListeners.get(i).onWalkEnd(event, errors);
+                    listeners.get(i).onWalkEnd(event, errors);
                 } catch (FailFastAssertionException e) {
                     if (failure == null) {
                         failure = e;
@@ -243,6 +301,48 @@ public class ItemWalkHandler extends AbstractWalkHandler {
             }
             modCount++;
             return snapshot.remove(index);
+        }
+
+        @Override
+        public boolean removeIf(Predicate<? super Error> filter) {
+            Objects.requireNonNull(filter);
+            int expectedModCount = modCount;
+            List<Error> retained = new ArrayList<>(snapshot.size());
+            for (Error error : snapshot) {
+                if (!filter.test(error)) {
+                    retained.add(error);
+                }
+            }
+            if (modCount != expectedModCount) {
+                throw new ConcurrentModificationException();
+            }
+            if (retained.size() == snapshot.size()) {
+                return false;
+            }
+            // Predicate evaluation can itself append errors. Check attachment
+            // once after that evaluation and compact only the item-local range.
+            if (attached()) {
+                for (int i = 0; i < retained.size(); i++) {
+                    backing.set(start + i, retained.get(i));
+                }
+                backing.subList(start + retained.size(), start + snapshot.size()).clear();
+            }
+            snapshot.clear();
+            snapshot.addAll(retained);
+            modCount++;
+            return true;
+        }
+
+        @Override
+        public boolean removeAll(Collection<?> values) {
+            Objects.requireNonNull(values);
+            return removeIf(values::contains);
+        }
+
+        @Override
+        public boolean retainAll(Collection<?> values) {
+            Objects.requireNonNull(values);
+            return removeIf(error -> !values.contains(error));
         }
 
         @Override

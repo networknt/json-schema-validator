@@ -113,63 +113,64 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
 
     @Override
     public void validate(ExecutionContext executionContext, JsonNode node, JsonNode rootNode, NodePath instanceLocation) {
-        if (node.isArray()) {
-            validateItems(executionContext, node, rootNode, instanceLocation);
-        } else if (LooseArraySupport.applies(node, this.parentSchema, this.schemaContext, executionContext)) {
-            executionContext.withSingletonArray(this.parentSchema, node, rootNode, instanceLocation,
-                    () -> validateItems(executionContext, node, rootNode, instanceLocation));
+        boolean singleton = !node.isArray();
+        if (singleton && (!LooseArraySupport.applies(node, this.parentSchema, this.schemaContext, executionContext)
+                || !executionContext.enterSingletonArray(this.parentSchema, node, rootNode, instanceLocation))) {
+            return;
         }
-    }
+        try {
+            boolean collectAnnotations = hasUnevaluatedItemsInEvaluationPath(executionContext);
 
-    private void validateItems(ExecutionContext executionContext, JsonNode node, JsonNode rootNode,
-            NodePath instanceLocation) {
-        boolean collectAnnotations = hasUnevaluatedItemsInEvaluationPath(executionContext);
-
-        // Add items annotation
-        if (collectAnnotations || collectAnnotations(executionContext)) {
-            if (this.schema != null) {
-                // Applies to all
-                executionContext.getAnnotations()
-                        .put(Annotation.builder().instanceLocation(instanceLocation)
-                                .evaluationPath(executionContext.getEvaluationPath()).schemaLocation(this.schemaLocation)
-                                .keyword(getKeyword()).value(true).build());
-            } else if (this.tupleSchema != null) {
-                // Tuples
-                int items = node.isArray() ? node.size() : 1;
-                int schemas = this.tupleSchema.size();
-                if (items > schemas) {
-                    // More items than schemas so the keyword only applied to the number of schemas
-                    executionContext.getAnnotations()
-                            .put(Annotation.builder().instanceLocation(instanceLocation)
-                                    .evaluationPath(executionContext.getEvaluationPath()).schemaLocation(this.schemaLocation)
-                                    .keyword(getKeyword()).value(schemas).build());
-                } else {
+            // Add items annotation
+            if (collectAnnotations || collectAnnotations(executionContext)) {
+                if (this.schema != null) {
                     // Applies to all
                     executionContext.getAnnotations()
                             .put(Annotation.builder().instanceLocation(instanceLocation)
                                     .evaluationPath(executionContext.getEvaluationPath()).schemaLocation(this.schemaLocation)
                                     .keyword(getKeyword()).value(true).build());
+                } else if (this.tupleSchema != null) {
+                    // Tuples
+                    int items = node.isArray() ? node.size() : 1;
+                    int schemas = this.tupleSchema.size();
+                    if (items > schemas) {
+                        // More items than schemas so the keyword only applied to the number of schemas
+                        executionContext.getAnnotations()
+                                .put(Annotation.builder().instanceLocation(instanceLocation)
+                                        .evaluationPath(executionContext.getEvaluationPath()).schemaLocation(this.schemaLocation)
+                                        .keyword(getKeyword()).value(schemas).build());
+                    } else {
+                        // Applies to all
+                        executionContext.getAnnotations()
+                                .put(Annotation.builder().instanceLocation(instanceLocation)
+                                        .evaluationPath(executionContext.getEvaluationPath()).schemaLocation(this.schemaLocation)
+                                        .keyword(getKeyword()).value(true).build());
+                    }
                 }
             }
-        }
 
-        boolean hasAdditionalItem = false;
-        if (node.isArray()) {
-            int i = 0;
-            for (JsonNode n : node) {
-                if (doValidate(executionContext, i, n, node, rootNode, instanceLocation)) {
+            boolean hasAdditionalItem = false;
+            if (node.isArray()) {
+                int i = 0;
+                for (JsonNode n : node) {
+                    if (doValidate(executionContext, i, n, node, rootNode, instanceLocation)) {
+                        hasAdditionalItem = true;
+                    }
+                    i++;
+                }
+            } else {
+                if (doValidate(executionContext, 0, node, node, rootNode, instanceLocation)) {
                     hasAdditionalItem = true;
                 }
-                i++;
             }
-        } else {
-            if (doValidate(executionContext, 0, node, node, rootNode, instanceLocation)) {
-                hasAdditionalItem = true;
-            }
-        }
 
-        if (hasAdditionalItem) {
-            addAdditionalItemsAnnotation(executionContext, instanceLocation, collectAnnotations);
+            if (hasAdditionalItem) {
+                addAdditionalItemsAnnotation(executionContext, instanceLocation, collectAnnotations);
+            }
+        } finally {
+            if (singleton) {
+                executionContext.exitSingletonArray();
+            }
         }
     }
 
@@ -254,118 +255,76 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
 
     @Override
     public void walk(ExecutionContext executionContext, JsonNode node, JsonNode rootNode, NodePath instanceLocation, boolean shouldValidateSchema) {
-        if (shouldValidateSchema
-                && LooseArraySupport.applies(node, this.parentSchema, this.schemaContext, executionContext)) {
-            executionContext.withSingletonArray(this.parentSchema, node, rootNode, instanceLocation,
-                    () -> walkItems(executionContext, node, rootNode, instanceLocation, true, true));
-        } else {
-            walkItems(executionContext, node, rootNode, instanceLocation, shouldValidateSchema, false);
+        boolean singleton = shouldValidateSchema
+                && LooseArraySupport.applies(node, this.parentSchema, this.schemaContext, executionContext);
+        if (singleton && !executionContext.enterSingletonArray(this.parentSchema, node, rootNode, instanceLocation)) {
+            return;
         }
-    }
+        try {
+            boolean collectAnnotations = hasUnevaluatedItemsInEvaluationPath(executionContext);
 
-    private void walkItems(ExecutionContext executionContext, JsonNode node, JsonNode rootNode,
-            NodePath instanceLocation, boolean shouldValidateSchema, boolean singleton) {
-        boolean collectAnnotations = hasUnevaluatedItemsInEvaluationPath(executionContext);
-
-        // Add items annotation
-        if (node != null && (node.isArray() || singleton)
-                && (collectAnnotations || collectAnnotations(executionContext))) {
-            if (this.schema != null) {
-                // Applies to all
-                executionContext.getAnnotations()
-                        .put(Annotation.builder().instanceLocation(instanceLocation)
-                                .evaluationPath(executionContext.getEvaluationPath()).schemaLocation(this.schemaLocation)
-                                .keyword(getKeyword()).value(true).build());
-            } else if (this.tupleSchema != null) {
-                // Tuples
-                int items = singleton ? 1 : node.size();
-                int schemas = this.tupleSchema.size();
-                if (items > schemas) {
-                    // More items than schemas so the keyword only applied to the number of schemas
-                    executionContext.getAnnotations()
-                            .put(Annotation.builder().instanceLocation(instanceLocation)
-                                    .evaluationPath(executionContext.getEvaluationPath()).schemaLocation(this.schemaLocation)
-                                    .keyword(getKeyword()).value(schemas).build());
-                } else {
+            // Add items annotation
+            if (node != null && (node.isArray() || singleton)
+                    && (collectAnnotations || collectAnnotations(executionContext))) {
+                if (this.schema != null) {
                     // Applies to all
                     executionContext.getAnnotations()
                             .put(Annotation.builder().instanceLocation(instanceLocation)
                                     .evaluationPath(executionContext.getEvaluationPath()).schemaLocation(this.schemaLocation)
                                     .keyword(getKeyword()).value(true).build());
-                }
-            }
-        }
-
-        if (this.schema != null) {
-            // Walk the schema.
-            if (node instanceof ArrayNode) {
-                int count = Math.max(1, node.size());
-                ArrayNode arrayNode = (ArrayNode) node;
-                JsonNode defaultNode = null;
-                if (executionContext.getApplyDefaultsStrategy(rootNode, instanceLocation).shouldApplyArrayDefaults()) {
-                    defaultNode = getDefaultNode(this.schema, executionContext);
-                }
-                for (int i = 0; i < count; i++) {
-                    JsonNode n = arrayNode.get(i);
-                    if (n != null) {
-                        if (n.isNull() && defaultNode != null) {
-                            n = defaultNode.deepCopy();
-                            arrayNode.set(i, n);
-                        }
+                } else if (this.tupleSchema != null) {
+                    // Tuples
+                    int items = singleton ? 1 : node.size();
+                    int schemas = this.tupleSchema.size();
+                    if (items > schemas) {
+                        // More items than schemas so the keyword only applied to the number of schemas
+                        executionContext.getAnnotations()
+                                .put(Annotation.builder().instanceLocation(instanceLocation)
+                                        .evaluationPath(executionContext.getEvaluationPath()).schemaLocation(this.schemaLocation)
+                                        .keyword(getKeyword()).value(schemas).build());
+                    } else {
+                        // Applies to all
+                        executionContext.getAnnotations()
+                                .put(Annotation.builder().instanceLocation(instanceLocation)
+                                        .evaluationPath(executionContext.getEvaluationPath()).schemaLocation(this.schemaLocation)
+                                        .keyword(getKeyword()).value(true).build());
                     }
-                    walkSchema(executionContext, this.schema, n, rootNode, instanceLocation.append(i), shouldValidateSchema, KeywordType.ITEMS_LEGACY.getValue());
                 }
-            } else {
-                walkSchema(executionContext, this.schema, singleton ? node : null, rootNode, instanceLocation.append(0), shouldValidateSchema, KeywordType.ITEMS_LEGACY.getValue());
             }
-        }
-        else if (this.tupleSchema != null) {
-            int prefixItems = this.tupleSchema.size();
-            for (int i = 0; i < prefixItems; i++) {
-                // walk tuple schema
+
+            if (this.schema != null) {
+                // Walk the schema.
                 if (node instanceof ArrayNode) {
+                    int count = Math.max(1, node.size());
                     ArrayNode arrayNode = (ArrayNode) node;
                     JsonNode defaultNode = null;
-                    JsonNode n = arrayNode.get(i);
                     if (executionContext.getApplyDefaultsStrategy(rootNode, instanceLocation).shouldApplyArrayDefaults()) {
-                        defaultNode = getDefaultNode(this.tupleSchema.get(i), executionContext);
+                        defaultNode = getDefaultNode(this.schema, executionContext);
                     }
-                    if (n != null) {
-                        if (n.isNull() && defaultNode != null) {
-                            n = defaultNode.deepCopy();
-                            arrayNode.set(i, n);
+                    for (int i = 0; i < count; i++) {
+                        JsonNode n = arrayNode.get(i);
+                        if (n != null) {
+                            if (n.isNull() && defaultNode != null) {
+                                n = defaultNode.deepCopy();
+                                arrayNode.set(i, n);
+                            }
                         }
-                    }
-                    executionContext.evaluationPathAddLast(i);
-                    try {
-                        walkSchema(executionContext, this.tupleSchema.get(i), n, rootNode, instanceLocation.append(i),
-                                shouldValidateSchema, KeywordType.ITEMS_LEGACY.getValue());
-                    } finally {
-                        executionContext.evaluationPathRemoveLast();
+                        walkSchema(executionContext, this.schema, n, rootNode, instanceLocation.append(i), shouldValidateSchema, KeywordType.ITEMS_LEGACY.getValue());
                     }
                 } else {
-                    executionContext.evaluationPathAddLast(i);
-                    try {
-                        walkSchema(executionContext, this.tupleSchema.get(i), singleton && i == 0 ? node : null, rootNode,
-                                instanceLocation.append(i), shouldValidateSchema, KeywordType.ITEMS_LEGACY.getValue());
-                    } finally {
-                        executionContext.evaluationPathRemoveLast();
-                    }
+                    walkSchema(executionContext, this.schema, singleton ? node : null, rootNode, instanceLocation.append(0), shouldValidateSchema, KeywordType.ITEMS_LEGACY.getValue());
                 }
             }
-            boolean hasAdditionalItem = false;
-            if (this.additionalSchema != null) {
-                int size = singleton ? 1 : node != null && node.isArray() ? node.size() : 0;
-                int additionalItems = Math.max(1, size - prefixItems);
-                for (int x = 0; x < additionalItems; x++) {
-                    int i = x + prefixItems;
-                    // walk additional item schema
+            else if (this.tupleSchema != null) {
+                int prefixItems = this.tupleSchema.size();
+                for (int i = 0; i < prefixItems; i++) {
+                    // walk tuple schema
                     if (node instanceof ArrayNode) {
                         ArrayNode arrayNode = (ArrayNode) node;
                         JsonNode defaultNode = null;
                         JsonNode n = arrayNode.get(i);
                         if (executionContext.getApplyDefaultsStrategy(rootNode, instanceLocation).shouldApplyArrayDefaults()) {
-                            defaultNode = getDefaultNode(this.additionalSchema, executionContext);
+                            defaultNode = getDefaultNode(this.tupleSchema.get(i), executionContext);
                         }
                         if (n != null) {
                             if (n.isNull() && defaultNode != null) {
@@ -373,39 +332,81 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
                                 arrayNode.set(i, n);
                             }
                         }
-                        walkSchema(executionContext, this.additionalSchema, n, rootNode, instanceLocation.append(i),
-                                shouldValidateSchema, PROPERTY_ADDITIONAL_ITEMS);
-                        if (n != null) {
-                            hasAdditionalItem = true;
+                        executionContext.evaluationPathAddLast(i);
+                        try {
+                            walkSchema(executionContext, this.tupleSchema.get(i), n, rootNode, instanceLocation.append(i),
+                                    shouldValidateSchema, KeywordType.ITEMS_LEGACY.getValue());
+                        } finally {
+                            executionContext.evaluationPathRemoveLast();
                         }
                     } else {
-                        JsonNode n = singleton && i == 0 ? node : null;
-                        walkSchema(executionContext, this.additionalSchema, n, rootNode, instanceLocation.append(i),
-                                shouldValidateSchema, PROPERTY_ADDITIONAL_ITEMS);
-                        if (n != null) {
+                        executionContext.evaluationPathAddLast(i);
+                        try {
+                            walkSchema(executionContext, this.tupleSchema.get(i), singleton && i == 0 ? node : null, rootNode,
+                                    instanceLocation.append(i), shouldValidateSchema, KeywordType.ITEMS_LEGACY.getValue());
+                        } finally {
+                            executionContext.evaluationPathRemoveLast();
+                        }
+                    }
+                }
+                boolean hasAdditionalItem = false;
+                if (this.additionalSchema != null) {
+                    int size = singleton ? 1 : node != null && node.isArray() ? node.size() : 0;
+                    int additionalItems = Math.max(1, size - prefixItems);
+                    for (int x = 0; x < additionalItems; x++) {
+                        int i = x + prefixItems;
+                        // walk additional item schema
+                        if (node instanceof ArrayNode) {
+                            ArrayNode arrayNode = (ArrayNode) node;
+                            JsonNode defaultNode = null;
+                            JsonNode n = arrayNode.get(i);
+                            if (executionContext.getApplyDefaultsStrategy(rootNode, instanceLocation).shouldApplyArrayDefaults()) {
+                                defaultNode = getDefaultNode(this.additionalSchema, executionContext);
+                            }
+                            if (n != null) {
+                                if (n.isNull() && defaultNode != null) {
+                                    n = defaultNode.deepCopy();
+                                    arrayNode.set(i, n);
+                                }
+                            }
+                            walkSchema(executionContext, this.additionalSchema, n, rootNode, instanceLocation.append(i),
+                                    shouldValidateSchema, PROPERTY_ADDITIONAL_ITEMS);
+                            if (n != null) {
+                                hasAdditionalItem = true;
+                            }
+                        } else {
+                            JsonNode n = singleton && i == 0 ? node : null;
+                            walkSchema(executionContext, this.additionalSchema, n, rootNode, instanceLocation.append(i),
+                                    shouldValidateSchema, PROPERTY_ADDITIONAL_ITEMS);
+                            if (n != null) {
+                                hasAdditionalItem = true;
+                            }
+                        }
+                    }
+
+                } else if (shouldValidateSchema && this.additionalItems != null) {
+                    int size = singleton ? 1 : node != null && node.isArray() ? node.size() : 0;
+                    for (int i = prefixItems; i < size; i++) {
+                        int index = i;
+                        JsonNode item = singleton ? node : node.get(i);
+                        walkSchema(executionContext, this.booleanAdditionalSchema, item, rootNode,
+                                instanceLocation.append(i), PROPERTY_ADDITIONAL_ITEMS, () -> {
+                                    if (!this.additionalItems) {
+                                        addAdditionalItemsError(executionContext, node, instanceLocation, index);
+                                    }
+                                });
+                        if (this.additionalItems) {
                             hasAdditionalItem = true;
                         }
                     }
                 }
-
-            } else if (shouldValidateSchema && this.additionalItems != null) {
-                int size = singleton ? 1 : node != null && node.isArray() ? node.size() : 0;
-                for (int i = prefixItems; i < size; i++) {
-                    int index = i;
-                    JsonNode item = singleton ? node : node.get(i);
-                    walkSchema(executionContext, this.booleanAdditionalSchema, item, rootNode,
-                            instanceLocation.append(i), PROPERTY_ADDITIONAL_ITEMS, () -> {
-                                if (!this.additionalItems) {
-                                    addAdditionalItemsError(executionContext, node, instanceLocation, index);
-                                }
-                            });
-                    if (this.additionalItems) {
-                        hasAdditionalItem = true;
-                    }
+                if (hasAdditionalItem) {
+                    addAdditionalItemsAnnotation(executionContext, instanceLocation, collectAnnotations);
                 }
             }
-            if (hasAdditionalItem) {
-                addAdditionalItemsAnnotation(executionContext, instanceLocation, collectAnnotations);
+        } finally {
+            if (singleton) {
+                executionContext.exitSingletonArray();
             }
         }
     }
@@ -423,8 +424,24 @@ public class ItemsLegacyValidator extends BaseKeywordValidator {
 
     private void walkSchema(ExecutionContext executionContext, Schema walkSchema, JsonNode node, JsonNode rootNode,
             NodePath instanceLocation, boolean shouldValidateSchema, String keyword) {
-        walkSchema(executionContext, walkSchema, node, rootNode, instanceLocation, keyword,
-                () -> walkSchema.walk(executionContext, node, rootNode, instanceLocation, shouldValidateSchema));
+        boolean additionalItems = PROPERTY_ADDITIONAL_ITEMS.equals(keyword);
+        if (additionalItems) {
+            executionContext.evaluationPathRemoveLast();
+            executionContext.evaluationPathAddLast(keyword);
+        }
+        try {
+            if (ItemWalkHandler.isNoOp(executionContext.getWalkConfig().getItemWalkHandler())) {
+                walkSchema.walk(executionContext, node, rootNode, instanceLocation, shouldValidateSchema);
+            } else {
+                ItemWalkHandler.walkItem(executionContext, keyword, node, rootNode, instanceLocation, walkSchema, this,
+                        () -> walkSchema.walk(executionContext, node, rootNode, instanceLocation, shouldValidateSchema));
+            }
+        } finally {
+            if (additionalItems) {
+                executionContext.evaluationPathRemoveLast();
+                executionContext.evaluationPathAddLast("items");
+            }
+        }
     }
 
     private void walkSchema(ExecutionContext executionContext, Schema walkSchema, JsonNode node, JsonNode rootNode,

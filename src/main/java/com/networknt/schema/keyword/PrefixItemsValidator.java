@@ -162,9 +162,13 @@ public class PrefixItemsValidator extends BaseKeywordValidator {
 
     private void walkSchema(ExecutionContext executionContext, Schema walkSchema, JsonNode node, JsonNode rootNode,
             NodePath instanceLocation, boolean shouldValidateSchema) {
-        ItemWalkHandler.walkItem(executionContext, KeywordType.PREFIX_ITEMS.getValue(), node, rootNode,
-                instanceLocation, walkSchema, this,
-                () -> walkSchema.walk(executionContext, node, rootNode, instanceLocation, shouldValidateSchema));
+        if (ItemWalkHandler.isNoOp(executionContext.getWalkConfig().getItemWalkHandler())) {
+            walkSchema.walk(executionContext, node, rootNode, instanceLocation, shouldValidateSchema);
+        } else {
+            ItemWalkHandler.walkItem(executionContext, KeywordType.PREFIX_ITEMS.getValue(), node, rootNode,
+                    instanceLocation, walkSchema, this,
+                    () -> walkSchema.walk(executionContext, node, rootNode, instanceLocation, shouldValidateSchema));
+        }
     }
 
     public List<Schema> getTupleSchema() {

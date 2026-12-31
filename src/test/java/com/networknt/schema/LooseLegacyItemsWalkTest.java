@@ -25,6 +25,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -1215,4 +1217,187 @@ class LooseLegacyItemsWalkTest {
                             }).build()));
                 }));
     }
+    @ParameterizedTest
+    @ValueSource(strings = { "items", "prefixItems", "legacy", "eventFactory" })
+    void inheritedItemHandlersCompleteOnlyStartedListeners(String keyword) {
+        SpecificationVersion draft = keyword.equals("legacy") || keyword.equals("eventFactory") ? SpecificationVersion.DRAFT_7
+                : SpecificationVersion.DRAFT_2020_12;
+        String text = keyword.equals("prefixItems") ? "{\"prefixItems\":[{}]}" : "{\"items\":{}}";
+        Schema schema = schema(draft, true, text);
+        Schema assertion = schema(draft, true, "{\"const\":2}");
+        List<String> calls = new ArrayList<>();
+        List<WalkListener> listeners = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            int index = i;
+            listeners.add(new WalkListener() {
+                @Override
+                public WalkFlow onWalkStart(WalkEvent event) {
+                    calls.add("start " + index);
+                    if (index == 0) {
+                        assertion.validate(event.getExecutionContext(), event.getInstanceNode(),
+                                event.getRootNode(), event.getInstanceLocation());
+                    }
+                    return WalkFlow.CONTINUE;
+                }
+
+                @Override
+                public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                    calls.add("end " + index);
+                }
+            });
+        }
+        AtomicInteger events = new AtomicInteger();
+        ItemWalkHandler handler = keyword.equals("eventFactory") ? new ItemWalkHandler(listeners) {
+            @Override
+            protected WalkEvent constructWalkEvent(ExecutionContext context, String keyword, JsonNode node,
+                    JsonNode root, NodePath path, Schema item, KeywordValidator validator) {
+                events.incrementAndGet();
+                return super.constructWalkEvent(context, keyword, node, root, path, item, validator);
+            }
+        } : new ItemWalkHandler(listeners) {};
+        Result result = schema.walk("[1]", InputFormat.JSON, true, context -> {
+            context.executionConfig(config -> config.failFast(true));
+            context.walkConfig(config -> config.itemWalkHandler(handler));
+        });
+        assertEquals(List.of("start 0", "end 0"), calls);
+        assertEquals(List.of("const"), result.getErrors().stream().map(Error::getKeyword).toList());
+        assertEquals(keyword.equals("eventFactory") ? 2 : 0, events.get());
+    }
+
+    @Test
+    void inheritedHandlerStillHonorsOverriddenListenerDispatch() {
+        Schema schema = schema(SpecificationVersion.DRAFT_7, false, "{\"items\":{}}");
+        List<String> calls = new ArrayList<>();
+        ItemWalkHandler handler = new ItemWalkHandler(List.of()) {
+            @Override
+            protected boolean runPreWalkListeners(List<WalkListener> listeners, WalkEvent event) {
+                calls.add("pre");
+                return true;
+            }
+
+            @Override
+            protected void runPostWalkListeners(List<WalkListener> listeners, WalkEvent event, List<Error> errors) {
+                calls.add("post");
+            }
+        };
+        assertTrue(schema.walk("[1]", InputFormat.JSON, true,
+                context -> context.walkConfig(config -> config.itemWalkHandler(handler))).getErrors().isEmpty());
+        assertEquals(List.of("pre", "post"), calls);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void startedListenersRemainPairedWhenRegistrationChanges(boolean inherited) {
+        Schema schema = schema(SpecificationVersion.DRAFT_7, false, "{\"items\":{}}");
+        List<String> calls = new ArrayList<>();
+        List<WalkListener> listeners = new CopyOnWriteArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            int index = i;
+            listeners.add(new WalkListener() {
+                @Override
+                public WalkFlow onWalkStart(WalkEvent event) {
+                    calls.add("start " + index);
+                    return WalkFlow.CONTINUE;
+                }
+
+                @Override
+                public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                    calls.add("end " + index);
+                    if (index == 0) {
+                        listeners.remove(this);
+                    }
+                }
+            });
+        }
+        ItemWalkHandler handler = inherited ? new ItemWalkHandler(listeners) {} : new ItemWalkHandler(listeners);
+        assertTrue(schema.walk("[1,2]", InputFormat.JSON, true,
+                context -> context.walkConfig(config -> config.itemWalkHandler(handler))).getErrors().isEmpty());
+        assertEquals(List.of("start 0", "start 1", "end 0", "end 1", "start 1", "end 1"), calls);
+    }
+
+    private static final class CountingErrors extends ArrayList<Error> {
+        int reads;
+
+        @Override
+        public Error get(int index) {
+            reads++;
+            return super.get(index);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "removeIf", "removeIfReentrant", "removeAll", "retainAll" })
+    void bulkFilteringKeepsItemDiagnosticsAndUnrelatedErrors(String operation) {
+        int count = 2000;
+        Schema schema = schema(SpecificationVersion.DRAFT_7, false,
+                "{\"items\":{\"items\":{\"type\":\"string\"}}}");
+        Schema assertion = schema(SpecificationVersion.DRAFT_7, false, "{\"const\":2}");
+        CountingErrors backing = new CountingErrors();
+        List<Error> kept = new ArrayList<>();
+        ItemWalkHandler handler = ItemWalkHandler.builder().itemWalkListener(new WalkListener() {
+            @Override
+            public WalkFlow onWalkStart(WalkEvent event) {
+                return WalkFlow.CONTINUE;
+            }
+
+            @Override
+            public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                if (!"/0".equals(event.getInstanceLocation().toString())) {
+                    return;
+                }
+                assertEquals(count, errors.size());
+                List<Error> removed = new ArrayList<>();
+                for (int i = 0; i < count; i++) {
+                    (i % 2 == 0 ? removed : kept).add(errors.get(i));
+                }
+                // Append an unrelated error while retaining the item-local view.
+                if (!operation.equals("removeIfReentrant")) {
+                    assertion.validate(event.getExecutionContext(), event.getInstanceNode(),
+                            event.getRootNode(), event.getInstanceLocation());
+                }
+                backing.reads = 0;
+                AtomicInteger next = new AtomicInteger();
+                switch (operation) {
+                    case "removeIf": assertTrue(errors.removeIf(error -> next.getAndIncrement() % 2 == 0)); break;
+                    case "removeIfReentrant":
+                        assertTrue(errors.removeIf(error -> {
+                            int index = next.getAndIncrement();
+                            if (index == 0) {
+                                assertion.validate(event.getExecutionContext(), event.getInstanceNode(),
+                                        event.getRootNode(), event.getInstanceLocation());
+                            }
+                            return index % 2 == 0;
+                        }));
+                        break;
+                    case "removeAll": assertTrue(errors.removeAll(removed)); break;
+                    case "retainAll": assertTrue(errors.retainAll(kept)); break;
+                    default: throw new AssertionError(operation);
+                }
+                // Count backing-list reads, rather than asserting a wall-clock time.
+                assertTrue(backing.reads <= count * 2, "Attachment checks must be linear: " + backing.reads);
+                assertEquals(kept, errors);
+            }
+        }).itemWalkListener(new WalkListener() {
+            @Override
+            public WalkFlow onWalkStart(WalkEvent event) {
+                return WalkFlow.CONTINUE;
+            }
+
+            @Override
+            public void onWalkEnd(WalkEvent event, List<Error> errors) {
+                if ("/0".equals(event.getInstanceLocation().toString())) {
+                    assertEquals(kept, errors);
+                }
+            }
+        }).build();
+        String input = "[[" + "1,".repeat(count - 1) + "1]]";
+        Result result = schema.walk(input, InputFormat.JSON, true, context -> {
+            context.setErrors(backing);
+            context.walkConfig(config -> config.itemWalkHandler(handler));
+        });
+        assertEquals(count / 2 + 1, result.getErrors().size());
+        assertEquals(kept, result.getErrors().subList(0, count / 2));
+        assertEquals("const", result.getErrors().get(count / 2).getKeyword());
+    }
+
 }

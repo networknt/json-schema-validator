@@ -16,10 +16,17 @@
 package com.networknt.schema;
 
 import com.networknt.schema.serialization.JsonMapperFactory;
+import com.networknt.schema.walk.ItemWalkHandler;
+
+import java.util.List;
 
 /** Runs the default-limit stack regression in a JVM with an explicit stack size. */
 public class ExecutionLimitsStackProbe {
     public static void main(String[] args) {
+        if (args.length > 1) {
+            walkLegacyArrays(Integer.parseInt(args[0]), Boolean.parseBoolean(args[1]), Boolean.parseBoolean(args[2]));
+            return;
+        }
         Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
                 .getSchema("{\"anyOf\":[{\"type\":\"integer\"},{\"items\":{\"$ref\":\"#\"}}]}");
         int depth = Integer.parseInt(args[0]);
@@ -28,4 +35,17 @@ public class ExecutionLimitsStackProbe {
             throw new AssertionError("Recursive array should validate");
         }
     }
+    private static void walkLegacyArrays(int depth, boolean validate, boolean inheritedHandler) {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7)
+                .getSchema("{\"items\":{\"$ref\":\"#\"}}");
+        String input = "[".repeat(depth) + "0" + "]".repeat(depth);
+        if (!schema.walk(input, InputFormat.JSON, validate, context -> {
+            if (inheritedHandler) {
+                context.walkConfig(config -> config.itemWalkHandler(new ItemWalkHandler(List.of()) {}));
+            }
+        }).getErrors().isEmpty()) {
+            throw new AssertionError("Recursive legacy array walk should succeed");
+        }
+    }
+
 }

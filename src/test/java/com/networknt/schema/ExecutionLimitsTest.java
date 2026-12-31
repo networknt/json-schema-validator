@@ -45,6 +45,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -88,6 +89,25 @@ class ExecutionLimitsTest {
             Process process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                     "-Xss1m", "-cp", System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")),
                     ExecutionLimitsStackProbe.class.getName(), "490")
+                    .redirectErrorStream(true).redirectOutput(output.toFile()).start();
+            assertEquals(0, process.waitFor(), () -> {
+                try { return Files.readString(output); }
+                catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
+            });
+        } finally {
+            Files.deleteIfExists(output);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "false,false", "true,false", "false,true", "true,true" })
+    void unlimitedLegacyArrayWalkKeepsDeepNestingWithinOneMegabyteStack(boolean validate, boolean inheritedHandler)
+            throws Exception {
+        Path output = Files.createTempFile("schema-legacy-walk-stack-", ".log");
+        try {
+            Process process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                    "-Xss1m", "-cp", System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")),
+                    ExecutionLimitsStackProbe.class.getName(), "500", Boolean.toString(validate), Boolean.toString(inheritedHandler))
                     .redirectErrorStream(true).redirectOutput(output.toFile()).start();
             assertEquals(0, process.waitFor(), () -> {
                 try { return Files.readString(output); }
