@@ -81,17 +81,18 @@ public class RefValidator extends BaseKeywordValidator {
                     }
                     return schemaResource;
                 } else {
-                    String newRefValue = fragment;
-                    String find = schemaLocation.getAbsoluteIri() + newRefValue;
-                    Schema findSchemaResource = schemaContext.getSchemaResources().get(find);
+                    // Resolve the document only once. Reapplying a relative path to the loaded
+                    // resource or its parent's base can alias another document's cache entry.
+                    String schemaReference = schemaLocation.getAbsoluteIri() + fragment;
+                    Schema findSchemaResource = schemaContext.getSchemaResources().get(schemaReference);
                     if (findSchemaResource == null) {
-                        findSchemaResource = schemaContext.getDynamicAnchors().get(find); 
+                        findSchemaResource = schemaContext.getDynamicAnchors().get(schemaReference);
                     }
                     if (findSchemaResource != null) {
                         schemaResource = findSchemaResource;   
                     } else {
-                        schemaResource = getSchema(schemaResource, schemaContext, newRefValue, refValueOriginal
-                                );
+                        schemaResource = getSchema(schemaResource, schemaContext, schemaReference, fragment,
+                                refValueOriginal);
                     }
                     if (schemaResource == null) {
                         return null;
@@ -109,7 +110,7 @@ public class RefValidator extends BaseKeywordValidator {
                     schemaResource = schemaContext.getDynamicAnchors().get(absoluteIri);
                 }
                 if (schemaResource == null) {
-                    schemaResource = getSchema(parentSchema, schemaContext, refValue, refValueOriginal);
+                    schemaResource = getSchema(parentSchema, schemaContext, absoluteIri, refValue, refValueOriginal);
                 }
                 if (schemaResource == null) {
                     return null;
@@ -123,7 +124,7 @@ public class RefValidator extends BaseKeywordValidator {
                             schemaContext.getSchemaRegistryConfig().isCacheRefs()));
         }
         return new SchemaRef(getSupplier(
-                () -> getSchema(parentSchema, schemaContext, refValue, refValueOriginal),
+                () -> getSchema(parentSchema, schemaContext, resolve(parentSchema, refValue), refValue, refValueOriginal),
                 schemaContext.getSchemaRegistryConfig().isCacheRefs()));
     }
 
@@ -156,12 +157,8 @@ public class RefValidator extends BaseKeywordValidator {
         return SchemaLocation.resolve(base.getSchemaLocation(), refValue);
     }
 
-    private static Schema getSchema(Schema parent,
-                                                  SchemaContext schemaContext,
-                                                  String refValue,
-                                                  String refValueOriginal
-                                                  ) {
-        String schemaReference = resolve(parent, refValueOriginal);
+    private static Schema getSchema(Schema parent, SchemaContext schemaContext, String schemaReference,
+            String fragmentValue, String refValueOriginal) {
         // ConcurrentHashMap computeIfAbsent does not allow calls that result in a
         // recursive update to the map.
         // The getSubSchema potentially recurses to call back to getJsonSchema again
@@ -170,7 +167,7 @@ public class RefValidator extends BaseKeywordValidator {
             // This should be processing json pointer fragments only
             NodePath fragment;
             try {
-                fragment = SchemaLocation.Fragment.ofReference(refValue);
+                fragment = SchemaLocation.Fragment.ofReference(fragmentValue);
             } catch (IllegalArgumentException e) {
                 Error error = Error.builder().keyword(KeywordType.REF.getValue()).messageKey("internal.unresolvedRef")
                         .message("Reference {0} cannot be resolved").schemaLocation(parent.getSchemaLocation())

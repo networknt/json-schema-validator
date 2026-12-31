@@ -3,6 +3,7 @@ package com.networknt.schema;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.Collections;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -118,6 +119,58 @@ class JsonPointerReferenceDecodingTest {
         Schema schema = registry.getSchema("{\"$ref\":\"" + uri + "#%2F0\"}");
         assertTrue(schema.validate("1", InputFormat.JSON).isEmpty());
         assertEquals(1, schema.validate("\"text\"", InputFormat.JSON).size());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "$ref, false", "$ref, true", "$dynamicRef, false", "$dynamicRef, true" })
+    void externalPointerCacheKeepsOverlappingDocumentPathsSeparate(String keyword, boolean reverse) {
+        SchemaRegistry registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
+                builder -> builder.resourceLoaders(loaders -> loaders.resources(Map.of(
+                        "https://e.com/sub/p.json", "{\"$defs\":{\"T\":{\"type\":\"integer\"}}}",
+                        "https://e.com/sub/sub/p.json", "{\"$defs\":{\"T\":{\"type\":\"string\"}}}"))));
+        String a = "\"a\":{\"" + keyword + "\":\"sub/p.json#%2F$defs%2FT\"}";
+        String b = "\"b\":{\"" + keyword + "\":\"https://e.com/sub/sub/p.json#%2F$defs%2FT\"}";
+        Schema schema = registry.getSchema("{\"$id\":\"https://e.com/main.json\",\"properties\":{"
+                + (reverse ? b + "," + a : a + "," + b) + "}}");
+        String valid = "{\"a\":1,\"b\":\"s\"}";
+        String wrongB = "{\"a\":1,\"b\":2}";
+        String wrongA = "{\"a\":\"s\",\"b\":\"s\"}";
+        assertAll(
+                () -> assertTrue(schema.validate(valid, InputFormat.JSON).isEmpty()),
+                () -> assertEquals(1, schema.validate(wrongB, InputFormat.JSON).size()),
+                () -> assertEquals(1, schema.validate(wrongA, InputFormat.JSON).size()),
+                () -> assertTrue(schema.walk(valid, InputFormat.JSON, true).getErrors().isEmpty()),
+                () -> assertEquals(1, schema.walk(wrongB, InputFormat.JSON, true).getErrors().size()),
+                () -> assertEquals(1, schema.walk(wrongA, InputFormat.JSON, true).getErrors().size()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "#/definitions/T", "#%2Fdefinitions%2FT" })
+    void draft7EmbeddedResourcesKeepTheirOwnPointerCacheKeys(String fragment) {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7).getSchema("""
+                {"$id":"https://e.com/main.json",
+                 "definitions":{
+                   "A":{"$id":"https://e.com/a.json","definitions":{"T":{"type":"integer"}}},
+                   "B":{"$id":"https://e.com/b.json","definitions":{"T":{"type":"string"}}}
+                 },
+                 "properties":{
+                   "a":{"$ref":"https://e.com/a.json%s"},
+                   "b":{"$ref":"https://e.com/b.json%s"}
+                 }}
+                """.formatted(fragment, fragment));
+        assertTrue(schema.validate("{\"a\":1,\"b\":\"s\"}", InputFormat.JSON).isEmpty());
+        assertEquals(1, schema.validate("{\"a\":1,\"b\":2}", InputFormat.JSON).size());
+    }
+
+    @Test
+    void invalidExternalPointerReportsOriginalRelativeReference() {
+        String ref = "sub/p.json#%2F$defs%2Fbad~2";
+        SchemaRegistry registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
+                builder -> builder.resourceLoaders(loaders -> loaders.resources(Map.of("https://e.com/sub/p.json", "{}"))));
+        Schema schema = registry.getSchema("{\"$id\":\"https://e.com/main.json\",\"$ref\":\"" + ref + "\"}");
+        InvalidSchemaRefException error = assertThrows(InvalidSchemaRefException.class,
+                () -> schema.validate("1", InputFormat.JSON));
+        assertTrue(error.getMessage().contains(ref));
     }
 
     @Test
