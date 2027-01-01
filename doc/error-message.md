@@ -109,6 +109,10 @@ If it rejects the pattern or an argument has an incompatible type, the entire or
 For example, `Got {0}, use {name}` stays exactly as written, including `{0}`.
 A choice pattern with no alternatives, such as `{1,choice,zero}`, also preserves the original message.
 
+The fallback also applies if a custom argument throws `IllegalArgumentException` from its
+`toString()` method during formatting. In that case, reading the message returns the original
+pattern. Exceptions thrown while retrieving the arguments still propagate to the caller.
+
 Quote literal braces with single quotes. Some malformed patterns are accepted silently by
 `MessageFormat`, so the fallback cannot catch them. For example, `Use {{ here` can lose everything
 after `Use `. Write `Use '{{' here` to display `Use {{ here`.

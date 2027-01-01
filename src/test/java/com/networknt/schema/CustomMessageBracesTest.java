@@ -4,9 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.text.MessageFormat;
 import java.util.List;
+import java.util.Locale;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -17,6 +20,7 @@ import com.networknt.schema.output.OutputUnit;
  * A custom message with braces that are not MessageFormat arguments must be
  * reported as written instead of failing when the message is read.
  */
+@Isolated("Temporarily changes the default formatting locale")
 class CustomMessageBracesTest {
     private static SchemaRegistry registry() {
         SchemaRegistryConfig config = SchemaRegistryConfig.builder().errorMessageKeyword("errorMessage").build();
@@ -99,6 +103,22 @@ class CustomMessageBracesTest {
             }
         }.message("Got {0}").build();
         assertSame(failure, assertThrows(ArrayIndexOutOfBoundsException.class, error::getMessage));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "en-US", "de-DE" })
+    void nestedChoicesUseFormattingLocale(String languageTag) {
+        Locale locale = Locale.forLanguageTag(languageTag);
+        Locale previous = Locale.getDefault(Locale.Category.FORMAT);
+        try {
+            Locale.setDefault(Locale.Category.FORMAT, locale);
+            String pattern = "{0,choice,0#none|1#'{1,choice,0#zero|1#{2,number}}'}";
+            Object[] arguments = { 1, 1, 1234.5 };
+            String expected = new MessageFormat(pattern, locale).format(arguments);
+            assertEquals(expected, Error.builder().message(pattern).arguments(arguments).build().getMessage());
+        } finally {
+            Locale.setDefault(Locale.Category.FORMAT, previous);
+        }
     }
 
     @Test
