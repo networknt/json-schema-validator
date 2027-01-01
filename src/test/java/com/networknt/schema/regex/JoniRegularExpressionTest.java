@@ -25,6 +25,7 @@ import org.joni.exception.SyntaxException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests for JoniRegularExpression.
@@ -271,6 +272,187 @@ class JoniRegularExpressionTest {
     void nonWhitespaceClassShouldNotMatchLatin1NonBreakingSpaceInCharacterSet() {
         RegularExpression regex = new JoniRegularExpression("[\\S]");
         assertFalse(regex.matches("\u00a0"));
+    }
+
+    /**
+     * In ECMA-262 the dot does not match a LineTerminator: line feed, carriage
+     * return, line separator and paragraph separator.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = { "\n", "\r", "\u2028", "\u2029" })
+    void dotShouldNotMatchLineTerminator(String lineTerminator) {
+        assertFalse(new JoniRegularExpression("^.$").matches(lineTerminator));
+        assertFalse(new JoniRegularExpression("^a.*b$").matches("a" + lineTerminator + "b"));
+        assertFalse(new JoniRegularExpression("^.*b").matches("a" + lineTerminator + "b"));
+        assertFalse(new JoniRegularExpression("a.+?b").matches("a" + lineTerminator + "b"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\n", "\r", "\u2028", "\u2029" })
+    void matchMayStartAfterLineTerminator(String lineTerminator) {
+        assertTrue(new JoniRegularExpression(".*b").matches("a" + lineTerminator + "b"));
+        assertTrue(new JoniRegularExpression(".b$").matches(lineTerminator + "ab"));
+    }
+
+    /**
+     * The next line control U+0085 is not a LineTerminator. U+2027 and U+202A are
+     * the code points next to the line and paragraph separators.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = { "a", "\t", "\u0085", "\u2027", "\u202a", "\ud83d\ude00" })
+    void dotShouldMatchOtherCharacters(String value) {
+        assertTrue(new JoniRegularExpression("^.$").matches(value));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\n", "\r", "\u2028", "\u2029" })
+    void lineTerminatorShouldMatchOtherThanDot(String lineTerminator) {
+        assertTrue(new JoniRegularExpression("^[^a]$").matches(lineTerminator));
+        assertTrue(new JoniRegularExpression("^\\s$").matches(lineTerminator));
+        assertTrue(new JoniRegularExpression("^a[\\s\\S]b$").matches("a" + lineTerminator + "b"));
+    }
+
+    /**
+     * In ECMA-262 the $ in a group with the multiline flag also matches before a
+     * LineTerminator. Carriage return followed by line feed are two of them.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = { "\n", "\r", "\u2028", "\u2029", "\r\n" })
+    void dollarShouldMatchBeforeLineTerminatorInMultilineGroup(String lineTerminator) {
+        String value = "a" + lineTerminator + "b";
+        assertTrue(new JoniRegularExpression("(?m:^a.*$)").matches(value));
+        assertTrue(new JoniRegularExpression("(?m:^a$)").matches(value));
+        assertTrue(new JoniRegularExpression("(?m:^b$)").matches(value));
+        assertTrue(new JoniRegularExpression("(?im-s:^A$)").matches(value));
+        assertTrue(new JoniRegularExpression("(?m:(?:^a$))").matches(value));
+        assertTrue(new JoniRegularExpression("(?m:^$)").matches(lineTerminator));
+        assertFalse(new JoniRegularExpression("(?m:^a.+$)").matches(value));
+        assertFalse(new JoniRegularExpression("(?m:^$)").matches(value.replace("\r\n", "\n")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\n", "\r", "\u2028", "\u2029", "\r\n" })
+    void dollarShouldNotMatchBeforeLineTerminatorOutsideMultilineGroup(String lineTerminator) {
+        String value = "a" + lineTerminator + "b";
+        assertFalse(new JoniRegularExpression("^a.*$").matches(value));
+        assertFalse(new JoniRegularExpression("^a$").matches(value));
+        assertFalse(new JoniRegularExpression("(?i:^a$)").matches(value));
+        assertFalse(new JoniRegularExpression("(?-m:^a$)").matches(value));
+        assertFalse(new JoniRegularExpression("(?m:^a)$").matches(value));
+        assertFalse(new JoniRegularExpression("(?m:(?-m:^a$))").matches(value));
+        assertTrue(new JoniRegularExpression("(?m:^a$(?-m:\\s+b$))").matches(value));
+        assertFalse(new JoniRegularExpression("(?m:^a$(?-m:\\s+b$))").matches(value + lineTerminator + "c"));
+        assertTrue(new JoniRegularExpression("(?-m:(?m:^a$)\\s+b$)").matches(value));
+        assertFalse(new JoniRegularExpression("(?-m:(?m:^a$)\\s+b$)").matches(value + lineTerminator + "c"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\n", "\r", "\u2028", "\u2029" })
+    void dotShouldMatchLineTerminatorInDotAllGroup(String lineTerminator) {
+        assertTrue(new JoniRegularExpression("^(?s:.)$").matches(lineTerminator));
+        assertTrue(new JoniRegularExpression("^(?s:a.b)$").matches("a" + lineTerminator + "b"));
+        assertFalse(new JoniRegularExpression("^(?s:a).b$").matches("a" + lineTerminator + "b"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\n", "\r", "\u2028", "\u2029", "\r\n" })
+    void caretShouldMatchAfterFinalLineTerminatorInMultilineGroup(String lineTerminator) {
+        String value = "a" + lineTerminator;
+        assertTrue(new JoniRegularExpression("(?m:^.*)$").matches(value));
+        assertTrue(new JoniRegularExpression("(?m:^$)").matches(value));
+        assertTrue(new JoniRegularExpression("(?m:^)$").matches(value));
+        assertTrue(new JoniRegularExpression("(?im-s:^)$").matches(value));
+        assertTrue(new JoniRegularExpression("(?m:(?:^))$").matches(value));
+        assertTrue(new JoniRegularExpression("(?-m:(?m:^)$)").matches(value));
+        assertFalse(new JoniRegularExpression("(?m:^.+)$").matches(value));
+        assertFalse(new JoniRegularExpression("(?m:^)$").matches(value + "b"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\n", "\r", "\u2028", "\u2029", "\r\n" })
+    void caretShouldNotMatchAfterLineTerminatorOutsideMultilineGroup(String lineTerminator) {
+        String value = "a" + lineTerminator;
+        assertFalse(new JoniRegularExpression("^.*$").matches(value));
+        assertFalse(new JoniRegularExpression("^$").matches(value));
+        assertFalse(new JoniRegularExpression("(?i:^)$").matches(value));
+        assertFalse(new JoniRegularExpression("(?-m:^)$").matches(value));
+        assertFalse(new JoniRegularExpression("(?m:(?-m:^)$)").matches(value));
+        assertFalse(new JoniRegularExpression("(?m:(?-m:^.*))$").matches(value));
+        assertFalse(new JoniRegularExpression("^b").matches(value + "b"));
+        assertTrue(new JoniRegularExpression("(?m:^b)").matches(value + "b"));
+    }
+
+    @Test
+    void caretInMultilineGroupShouldOnlyBeAnAnchor() {
+        assertTrue(new JoniRegularExpression("(?m:\\^$)").matches("a^"));
+        assertFalse(new JoniRegularExpression("(?m:\\^$)").matches("a\n"));
+        assertTrue(new JoniRegularExpression("(?m:^[^a]$)").matches("a\nb"));
+        assertFalse(new JoniRegularExpression("(?m:^[^a]$)").matches("a\n"));
+        assertTrue(new JoniRegularExpression("(?m:^[a^]$)").matches("b\n^"));
+        assertFalse(new JoniRegularExpression("(?m:^[a^]$)").matches("b\n"));
+        assertTrue(new JoniRegularExpression("(?m:(?<=^a)b)").matches("c\nab"));
+        assertFalse(new JoniRegularExpression("(?m:(?<=^a)b)").matches("cab"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\n", "\r", "\u2028", "\u2029", "\r\n" })
+    void dotAfterAssertionShouldMatchAfterLineTerminator(String lineTerminator) {
+        String value = "a" + lineTerminator + " b";
+        assertTrue(new JoniRegularExpression("\\b.*b").matches(value));
+        assertTrue(new JoniRegularExpression("(\\b).*b").matches(value));
+        assertTrue(new JoniRegularExpression("\\b(.*)b").matches(value));
+        assertTrue(new JoniRegularExpression("\\b.{0,}b").matches(value));
+        assertFalse(new JoniRegularExpression("\\b.+b").matches(value));
+        assertFalse(new JoniRegularExpression("a.*b").matches(value));
+        assertFalse(new JoniRegularExpression("^.*b").matches(value));
+    }
+
+    @Test
+    void dotAfterAssertionShouldMatchAtLaterPosition() {
+        assertTrue(new JoniRegularExpression("\\B.*b").matches("ab"));
+        assertFalse(new JoniRegularExpression("\\B.*b").matches("a b"));
+        assertTrue(new JoniRegularExpression("(?m:$.*\\n)").matches("a\n"));
+        assertFalse(new JoniRegularExpression("(?m:$.*\\n)").matches("ab"));
+        assertTrue(new JoniRegularExpression("(?ms:^(?=a).*$)").matches("b\na"));
+        assertFalse(new JoniRegularExpression("(?ms:^(?=a).*$)").matches("ba"));
+        assertTrue(new JoniRegularExpression("(?ms:(?=a).*$)").matches("ba"));
+        assertFalse(new JoniRegularExpression("(?ms:(?=a).*$)").matches("b"));
+        assertTrue(new JoniRegularExpression("(?s:$.*)").matches("ab"));
+        assertTrue(new JoniRegularExpression("(?s:\\b.(?-s:.))").matches("b\na"));
+        assertFalse(new JoniRegularExpression("(?s:\\b.(?-s:.))").matches("b\n\na"));
+    }
+
+    @Test
+    void dollarInMultilineGroupShouldOnlyBeAnAnchor() {
+        assertTrue(new JoniRegularExpression("(?m:^[$]$)").matches("a\n$"));
+        assertTrue(new JoniRegularExpression("(?m:^\\$$)").matches("$\na"));
+        assertFalse(new JoniRegularExpression("(?m:^[$]$)").matches("a$\n"));
+    }
+
+    /**
+     * Comment groups and inline flag groups that apply to the rest of the pattern
+     * are not ECMA-262.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = { "(?#comment)a", "a(?#comment)", "(?i)abc", "(?ims)abc", "(?-i)abc", "(?i-m)abc",
+            "a(b(?i)c)", "\\\\(?i)a", "[a](?i)b", "[\\]](?#c)" })
+    void invalidGroup(String regex) {
+        assertThrows(SyntaxException.class, () -> new JoniRegularExpression(regex));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "(?:abc)", "(?=a)a", "(?!a)b", "(?<=a)b", "(?<!a)b", "(?<name>x)", "(?i:abc)",
+            "(?i-m:abc)", "(a)?#", "\\(?#", "\\(?i\\)", "[(?#)]", "[(?i)]", "[\\](?i)]" })
+    void validGroup(String regex) {
+        assertDoesNotThrow(() -> new JoniRegularExpression(regex));
+    }
+
+    @Test
+    void groupSyntaxOutsideGroupShouldBeLiteral() {
+        assertTrue(new JoniRegularExpression("^\\(?#$").matches("(#"));
+        assertTrue(new JoniRegularExpression("^\\(?#$").matches("#"));
+        assertTrue(new JoniRegularExpression("^[(?i)]$").matches("?"));
+        assertTrue(new JoniRegularExpression("^(?i:abc)$").matches("ABC"));
     }
 
     enum CharacterClassInput {

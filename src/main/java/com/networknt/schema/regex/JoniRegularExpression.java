@@ -50,7 +50,10 @@ class JoniRegularExpression implements RegularExpression {
 
     JoniRegularExpression(String regex, Syntax syntax) {
         validate(regex);
-        regex = RegularExpressions.replaceDollarAnchors(regex);
+        // In a multiline group Joni matches $ at the end and before what isNewLine accepts,
+        // but does not match ^ at the end after a line terminator. After an assertion it
+        // does not search every position for a pattern that starts with .*
+        regex = RegularExpressions.replaceAnchorsAndDots(regex, true);
         byte[] bytes = regex.getBytes(StandardCharsets.UTF_8);
         this.pattern = new Regex(bytes, 0, bytes.length, Option.SINGLELINE, ECMAScriptUTF8Encoding.INSTANCE, syntax);
     }
@@ -65,6 +68,50 @@ class JoniRegularExpression implements RegularExpression {
              */
             throw new SyntaxException("Invalid escape");
         }
+        // Joni accepts groups from other dialects
+        if (hasInvalidGroup(regex)) {
+            throw new SyntaxException("Invalid group");
+        }
+    }
+
+    /**
+     * Determines if the regex has a group that Joni accepts but that is not
+     * ECMA-262. These are the comment group {@code (?#...)} and the group that
+     * only sets flags for the rest of the pattern, for instance {@code (?i)}. A
+     * group that sets flags for its own contents, {@code (?i:...)}, is ECMA-262.
+     *
+     * @param regex the regex
+     * @return true if there is such a group
+     */
+    private static boolean hasInvalidGroup(String regex) {
+        boolean inCharacterClass = false;
+        int length = regex.length();
+        for (int i = 0; i < length; i++) {
+            char ch = regex.charAt(i);
+            if (ch == '\\') {
+                i++; // An escaped character does not start a group or end a character class
+            } else if (inCharacterClass) {
+                inCharacterClass = ch != ']';
+            } else if (ch == '[') {
+                inCharacterClass = true;
+            } else if (ch == '(' && i + 1 < length && regex.charAt(i + 1) == '?') {
+                int next = i + 2;
+                if (next < length && regex.charAt(next) == '#') {
+                    return true;
+                }
+                while (next < length && isGroupFlag(regex.charAt(next))) {
+                    next++;
+                }
+                if (next < length && regex.charAt(next) == ')') {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isGroupFlag(char ch) {
+        return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '-' || ch == '^';
     }
 
     @Override
@@ -154,6 +201,25 @@ class JoniRegularExpression implements RegularExpression {
                 return CodeRange.isInCodeRange(CR_SPACE, code); 
             }
             return delegate.isCodeCType(code, ctype);
+        }
+
+        /**
+         * Joni uses this to determine what the dot does not match. In ECMA-262 these
+         * are the line terminators: line feed, carriage return, line separator and
+         * paragraph separator. The delegate only returns true for line feed.
+         */
+        @Override
+        public boolean isNewLine(byte[] bytes, int p, int end) {
+            if (p >= end) {
+                return false;
+            }
+            byte b = bytes[p];
+            if (b == '\n' || b == '\r') {
+                return true;
+            }
+            // U+2028 is E2 80 A8 and U+2029 is E2 80 A9
+            return b == (byte) 0xe2 && p + 2 < end && bytes[p + 1] == (byte) 0x80
+                    && (bytes[p + 2] == (byte) 0xa8 || bytes[p + 2] == (byte) 0xa9);
         }
 
         @Override

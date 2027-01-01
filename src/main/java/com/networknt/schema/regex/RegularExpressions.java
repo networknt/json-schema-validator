@@ -15,6 +15,8 @@
  */
 package com.networknt.schema.regex;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -36,7 +38,58 @@ public class RegularExpressions {
      * @return the replacement
      */
     public static String replaceDollarAnchors(String regex) {
-        if (regex.indexOf('$') == -1) {
+        return replaceAnchorsAndDots(regex, false);
+    }
+
+    /**
+     * What ^ means in ecmascript where the multiline flag is on: the start of the
+     * input or the position after a line terminator.
+     */
+    private static final String MULTILINE_START = "(?<![^\\r\\n\\u2028\\u2029])";
+
+    /**
+     * What the dot means in ecmascript: any character but a line terminator.
+     */
+    private static final String DOT = "[^\\n\\r\\u2028\\u2029]";
+
+    /**
+     * What the dot means in ecmascript where the dotAll flag is on: any character.
+     */
+    private static final String DOT_ALL_DOT = "[\\s\\S]";
+
+    private static final int MULTILINE = 1;
+    private static final int DOT_ALL = 2;
+
+    /**
+     * Replaces $ with \z as {@link #replaceDollarAnchors(String)} does, but can
+     * follow the flags that a group sets for its own contents, for instance
+     * {@code (?m:^a$)} or {@code (?s:a.b)}, which is what joni needs.
+     * <p>
+     * Where the multiline flag is on, the $ is kept as in ecmascript it also
+     * matches before a line terminator, so \z is not its meaning. The ^ is replaced
+     * by a lookbehind there, as joni does not match it at the end of the input
+     * after a line terminator.
+     * <p>
+     * A dot that comes after an assertion is replaced by a character class with
+     * the same meaning. For a pattern that starts with {@code .*} joni only
+     * searches for a match at the start of the input and after each line
+     * terminator, or only at the start of the input where the dotAll flag is on.
+     * It also does this when an assertion comes first, which is not correct:
+     * {@code \B.*b} matches {@code "ab"} from the second character only. Joni
+     * searches every position when the dot is a character class. The assertions are
+     * \b, \B, the lookarounds, the $ and the ^ where the multiline flag is on. The
+     * other ^ only matches at the start of the input, where joni always searches.
+     * <p>
+     * A flag applies to the groups nested in the group, until one of them turns it
+     * off as in {@code (?-m:^a$)}. Only groups that set flags for their own
+     * contents are considered as those are the only ones ecmascript has.
+     *
+     * @param regex      the regex
+     * @param flagGroups true to follow the flags of the groups
+     * @return the replacement
+     */
+    static String replaceAnchorsAndDots(String regex, boolean flagGroups) {
+        if (regex.indexOf('$') == -1 && (!flagGroups || (regex.indexOf('^') == -1 && regex.indexOf('.') == -1))) {
             return regex;
         }
         /*
@@ -48,6 +101,9 @@ public class RegularExpressions {
         StringBuilder result = new StringBuilder();
         boolean inCharacterClass = false;
         boolean inLiteralSection = false; // This isn't supported by ECMA but by Java
+        int flags = 0;
+        Deque<Integer> enclosingGroups = new ArrayDeque<>(); // The flags outside each open group
+        boolean afterAssertion = false;
         for (int i = 0; i < regex.length(); i++) {
             char ch = regex.charAt(i);
             // Literal Section (not supported by ECMA)
@@ -70,6 +126,8 @@ public class RegularExpressions {
                     result.append(escapedChar);
                     if (escapedChar == 'Q') {
                         inLiteralSection = true;
+                    } else if ((escapedChar == 'b' || escapedChar == 'B') && flagGroups && !inCharacterClass) {
+                        afterAssertion = true;
                     }
                     i++;
                 }
@@ -86,17 +144,76 @@ public class RegularExpressions {
                 continue;
             }
 
+            // Group
+            if (flagGroups && !inCharacterClass) {
+                if (ch == '(') {
+                    enclosingGroups.push(flags);
+                    flags = groupFlags(regex, i, flags);
+                    afterAssertion = afterAssertion || isLookaround(regex, i);
+                } else if (ch == ')' && !enclosingGroups.isEmpty()) {
+                    flags = enclosingGroups.pop();
+                }
+            }
+            boolean multiline = (flags & MULTILINE) != 0;
+
             if (ch == '$') {
                 if (inCharacterClass) {
                     result.append(ch);
+                } else if (multiline) {
+                    result.append(ch);
+                    afterAssertion = true;
                 } else {
                     result.append("\\z");
+                    afterAssertion = flagGroups;
                 }
+            } else if (ch == '^' && multiline && !inCharacterClass) {
+                result.append(MULTILINE_START);
+                afterAssertion = true;
+            } else if (ch == '.' && afterAssertion && !inCharacterClass) {
+                result.append((flags & DOT_ALL) != 0 ? DOT_ALL_DOT : DOT);
             } else {
                 result.append(ch);
             }
         }
         return result.toString();
+    }
+
+    /**
+     * Determines the flags that are on in the group that starts at the index. Only
+     * a group that sets flags for its own contents, for instance {@code (?m:a)} or
+     * {@code (?s-m:a)}, changes them. Any other group has the flags of the group it
+     * is in.
+     *
+     * @param regex the regex
+     * @param start the index of the opening parenthesis
+     * @param flags the flags outside the group
+     * @return the flags in the group
+     */
+    private static int groupFlags(String regex, int start, int flags) {
+        if (start + 1 >= regex.length() || regex.charAt(start + 1) != '?') {
+            return flags;
+        }
+        int result = flags;
+        boolean on = true;
+        for (int i = start + 2; i < regex.length(); i++) {
+            char ch = regex.charAt(i);
+            if (ch == ':') {
+                return result;
+            } else if (ch == '-') {
+                on = false;
+            } else if (ch == 'm' || ch == 's') {
+                int flag = ch == 'm' ? MULTILINE : DOT_ALL;
+                result = on ? result | flag : result & ~flag;
+            } else if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'))) {
+                break; // Not flags, for instance a lookahead or a named group
+            }
+        }
+        return flags;
+    }
+
+    private static boolean isLookaround(String regex, int start) {
+        return regex.startsWith("(?=", start) || regex.startsWith("(?!", start) || regex.startsWith("(?<=", start)
+                || regex.startsWith("(?<!", start);
     }
     
     /**
