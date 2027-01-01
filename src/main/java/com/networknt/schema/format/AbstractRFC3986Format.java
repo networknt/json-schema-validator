@@ -38,7 +38,7 @@ public abstract class AbstractRFC3986Format implements Format {
     public final boolean matches(ExecutionContext executionContext, String value) {
         URI uri;
         try {
-            uri = parse(replaceIPvFuture(value));
+            uri = parse(value);
         } catch (URISyntaxException e) {
             return handleException(e);
         }
@@ -46,25 +46,68 @@ public abstract class AbstractRFC3986Format implements Format {
         if (authority != null && !isValidAuthority(authority)) {
             return false;
         }
+        Matcher ipFuture = IP_FUTURE_AUTHORITY.matcher(value);
+        if (ipFuture.lookingAt()) {
+            try {
+                uri = parseEncoded(value.substring(0, ipFuture.start(3)) + "%5B"
+                        + value.substring(ipFuture.start(3) + 1, ipFuture.end(3) - 1) + "%5D"
+                        + value.substring(ipFuture.end(3)));
+            } catch (URISyntaxException e) {
+                return false;
+            }
+        }
         return check(uri);
     }
 
     /**
      * Determines if the uri matches the format.
-     * 
+     * <p>
+     * {@link URI} cannot parse an IPvFuture host, such as {@code [v1.fe80::a+en1]}, although RFC 3986 allows it in
+     * an IP-literal. For a value with such a host, the uri has the brackets of the host percent-encoded, so its
+     * authority is registry-based: {@link URI#getHost()} returns null, and {@link URI#getAuthority()} returns the
+     * authority of the value, such as {@code [v1.fe80::a+en1]}.
+     *
      * @param uri the uri to match
      * @return true if matches
      */
     protected abstract boolean validate(URI uri);
 
     /**
-     * Parses the value. {@link URI} rejects any character for which {@link Character#isSpaceChar(int)} is true, but
-     * the non-ASCII ones, such as U+00A0, U+2028 and U+3000, are RFC 3987 {@code ucschar}, so an IRI format
-     * percent-encodes them first. None of them is a bidirectional formatting character.
+     * Parses the value. An IPvFuture host, such as {@code [v1.fe80::a+en1]}, is replaced with the IPv6 address
+     * {@code [::]} for parsing only, since {@link URI} throws on an IPvFuture, while the rest of the value is checked
+     * the same way for both hosts.
      *
      * @throws URISyntaxException whose input is the value, and whose index points into the value
      */
     private URI parse(String value) throws URISyntaxException {
+        Matcher matcher = IP_FUTURE_AUTHORITY.matcher(value);
+        if (!matcher.lookingAt()) {
+            return parseEncoded(value);
+        }
+        int start = matcher.start(3);
+        int end = matcher.end(3);
+        String placeholder = "[::]";
+        try {
+            return parseEncoded(value.substring(0, start) + placeholder + value.substring(end));
+        } catch (URISyntaxException e) {
+            int index = e.getIndex();
+            if (index >= start + placeholder.length()) {
+                index += end - start - placeholder.length();
+            } else if (index > start) {
+                index = start;
+            }
+            throw new URISyntaxException(value, e.getReason(), index);
+        }
+    }
+
+    /**
+     * Parses the value as it is. {@link URI} rejects any character for which {@link Character#isSpaceChar(int)} is
+     * true, but the non-ASCII ones, such as U+00A0, U+2028 and U+3000, are RFC 3987 {@code ucschar}, so an IRI
+     * format percent-encodes them first. None of them is a bidirectional formatting character.
+     *
+     * @throws URISyntaxException whose input is the value, and whose index points into the value
+     */
+    private URI parseEncoded(String value) throws URISyntaxException {
         String encoded = isInternationalized() ? encodeSpaceChars(value) : value;
         try {
             return new URI(encoded);
@@ -74,22 +117,6 @@ public abstract class AbstractRFC3986Format implements Format {
             int index = encoded == value ? e.getIndex() : originalIndex(value, e.getIndex());
             throw new URISyntaxException(value, e.getReason(), index);
         }
-    }
-
-    /**
-     * Replaces an IPvFuture host, such as {@code [v1.fe80::a+en1]}, with the IPv6 address {@code [::]}. {@link URI}
-     * throws on an IPvFuture, although RFC 3986 allows it in an IP-literal, while the rest of the value is checked
-     * the same way for both hosts.
-     *
-     * @param value the value
-     * @return the value with an IPv6 host in place of an IPvFuture host, or the value if its host is not an IPvFuture
-     */
-    private static String replaceIPvFuture(String value) {
-        Matcher matcher = IP_FUTURE_AUTHORITY.matcher(value);
-        if (!matcher.lookingAt()) {
-            return value;
-        }
-        return value.substring(0, matcher.start(3)) + "[::]" + value.substring(matcher.end(3));
     }
 
     /**
