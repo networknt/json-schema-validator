@@ -30,7 +30,8 @@ import com.networknt.schema.InvalidSchemaException;
 import com.networknt.schema.utils.AbsoluteIris;
 
 /**
- * Loads from iri.
+ * Loads resources using the URL protocols supported by the runtime. Register
+ * this loader explicitly only for trusted resource locations.
  */
 public class IriResourceLoader implements ResourceLoader {
     private static class Holder {
@@ -41,7 +42,10 @@ public class IriResourceLoader implements ResourceLoader {
         return Holder.INSTANCE;
     }
 
+    static final IriResourceLoader HTTP_ONLY = new IriResourceLoader(null, true);
+
     private final Predicate<AbsoluteIri> redirectFilter;
+    private final boolean httpOnly;
 
     /**
      * Creates a loader that follows redirects to any http or https target.
@@ -62,7 +66,16 @@ public class IriResourceLoader implements ResourceLoader {
      * @param redirectFilter tested with each redirect target before it is requested; null accepts any target
      */
     public IriResourceLoader(Predicate<AbsoluteIri> redirectFilter) {
+        this(redirectFilter, false);
+    }
+
+    private IriResourceLoader(Predicate<AbsoluteIri> redirectFilter, boolean httpOnly) {
         this.redirectFilter = redirectFilter;
+        this.httpOnly = httpOnly;
+    }
+
+    IriResourceLoader withRedirectFilter(Predicate<AbsoluteIri> filter) {
+        return new IriResourceLoader(this.redirectFilter == null ? filter : this.redirectFilter.and(filter), this.httpOnly);
     }
 
     /**
@@ -76,6 +89,12 @@ public class IriResourceLoader implements ResourceLoader {
 
     @Override
     public InputStreamSource getResource(AbsoluteIri absoluteIri) {
+        if (this.httpOnly) {
+            String scheme = absoluteIri.getScheme();
+            if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
+                return null;
+            }
+        }
         URI uri = toURI(absoluteIri);
         URL url = toURL(uri);
         return () -> {
