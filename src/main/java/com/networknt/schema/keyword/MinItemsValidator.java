@@ -44,7 +44,7 @@ public class MinItemsValidator extends BaseKeywordValidator implements KeywordVa
                         .arguments(this.min.messageArgument(), node.size())
                         .build());
             }
-        } else if (this.schemaContext.getSchemaRegistryConfig().isTypeLoose()) {
+        } else if (LooseArraySupport.applies(node, this.parentSchema, this.schemaContext, executionContext)) {
             if (!this.min.isMinimumSatisfiedBy(1)) {
                 executionContext.addError(error().instanceNode(node).instanceLocation(instanceLocation)
                         .evaluationPath(executionContext.getEvaluationPath()).locale(executionContext.getExecutionConfig().getLocale())

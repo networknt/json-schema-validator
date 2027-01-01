@@ -28,6 +28,7 @@ import com.networknt.schema.SchemaContext;
 import com.networknt.schema.annotation.Annotation;
 import com.networknt.schema.path.NodePath;
 import com.networknt.schema.utils.SchemaRefs;
+import com.networknt.schema.walk.ApplyDefaultsStrategy;
 import com.networknt.schema.walk.WalkHandler;
 import java.util.Collections;
 import java.util.Iterator;
@@ -119,9 +120,10 @@ public class PropertiesValidator extends BaseKeywordValidator {
 
     @Override
     public void walk(ExecutionContext executionContext, JsonNode node, JsonNode rootNode, NodePath instanceLocation, boolean shouldValidateSchema) {
-        if (executionContext.getWalkConfig().getApplyDefaultsStrategy().shouldApplyPropertyDefaults() && null != node
+        ApplyDefaultsStrategy defaults = executionContext.getApplyDefaultsStrategy(rootNode, instanceLocation);
+        if (defaults.shouldApplyPropertyDefaults() && null != node
                 && node.getNodeType() == JsonNodeType.OBJECT) {
-            applyPropertyDefaults((ObjectNode) node, executionContext);
+            applyPropertyDefaults((ObjectNode) node, executionContext, defaults);
         }
         if (shouldValidateSchema) {
             validate(executionContext, node == null ? MissingNode.getInstance() : node, rootNode,
@@ -139,7 +141,7 @@ public class PropertiesValidator extends BaseKeywordValidator {
         }
     }
 
-    private void applyPropertyDefaults(ObjectNode node, ExecutionContext executionContext) {
+    private void applyPropertyDefaults(ObjectNode node, ExecutionContext executionContext, ApplyDefaultsStrategy defaults) {
         for (Map.Entry<String, Schema> entry : this.schemas.entrySet()) {
             JsonNode propertyNode = node.get(entry.getKey());
 
@@ -147,8 +149,7 @@ public class PropertiesValidator extends BaseKeywordValidator {
             if (defaultNode == null) {
                 continue;
             }
-            boolean applyDefault = propertyNode == null || (propertyNode.isNull() && executionContext.getWalkConfig()
-                    .getApplyDefaultsStrategy().shouldApplyPropertyDefaultsIfNull());
+            boolean applyDefault = propertyNode == null || (propertyNode.isNull() && defaults.shouldApplyPropertyDefaultsIfNull());
             if (applyDefault) {
                 node.set(entry.getKey(), defaultNode.deepCopy());
             }

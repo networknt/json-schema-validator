@@ -22,6 +22,7 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
 
 import tools.jackson.databind.JsonNode;
@@ -32,6 +33,7 @@ import com.networknt.schema.regex.RegexStepBudget;
 import com.networknt.schema.regex.RegularExpression;
 import com.networknt.schema.path.NodePath;
 //import com.networknt.schema.result.InstanceResults;
+import com.networknt.schema.walk.ApplyDefaultsStrategy;
 import com.networknt.schema.walk.WalkConfig;
 
 /**
@@ -322,6 +324,90 @@ public class ExecutionContext {
     final ArrayDeque<Schema> evaluationSchema = new ArrayDeque<>();
     final ArrayDeque<Object> evaluationSchemaPath = new ArrayDeque<>();
 
+    private SingletonFrame singletonFrame;
+
+    private static final class SingletonFrame {
+        private final Schema schema;
+        private final JsonNode node;
+        private final JsonNode rootNode;
+        private final NodePath instanceLocation;
+        private final NodePath itemLocation;
+        private final SingletonFrame parent;
+
+        SingletonFrame(Schema schema, JsonNode node, JsonNode rootNode, NodePath instanceLocation,
+                SingletonFrame parent) {
+            this.schema = schema;
+            this.node = node;
+            this.rootNode = rootNode;
+            this.instanceLocation = instanceLocation;
+            this.itemLocation = instanceLocation.append(0);
+            this.parent = parent;
+        }
+
+        boolean containsItem(NodePath location) {
+            return location.startsWith(itemLocation);
+        }
+    }
+
+    /**
+     * Enters a loose singleton array unless the same schema is already treating
+     * the same instance as a singleton on the active descent.
+     * Unlike real array items, singleton descent does not consume an instance.
+     * A successful entry must be paired with {@link #exitSingletonArray()} in a finally block.
+     *
+     * @param schema schema owning the array keyword
+     * @param node the original non-array instance
+     * @param rootNode the root of the instance being evaluated
+     * @param instanceLocation the original instance location before singleton descent
+     * @return true if the singleton evaluation was entered
+     */
+    public boolean enterSingletonArray(Schema schema, JsonNode node, JsonNode rootNode, NodePath instanceLocation) {
+        for (SingletonFrame frame = singletonFrame; frame != null; frame = frame.parent) {
+            // Jackson can share the same scalar node between distinct instance locations.
+            if (frame.node == node && frame.rootNode == rootNode
+                    && (frame.instanceLocation.equals(instanceLocation) || frame.containsItem(instanceLocation))
+                    && sameSingletonSchema(frame.schema, schema)) {
+                return false;
+            }
+        }
+        singletonFrame = new SingletonFrame(schema, node, rootNode, instanceLocation, singletonFrame);
+        return true;
+    }
+
+    /**
+     * Exits a successfully entered singleton evaluation.
+     */
+    public void exitSingletonArray() {
+        singletonFrame = singletonFrame.parent;
+    }
+
+    private static boolean sameSingletonSchema(Schema first, Schema second) {
+        if (first == second) {
+            return true;
+        }
+        SchemaLocation location = first.getSchemaLocation();
+        SchemaContext a = first.getSchemaContext();
+        SchemaContext b = second.getSchemaContext();
+        if (!location.equals(second.getSchemaLocation())
+                || a.getSchemaRegistry() != b.getSchemaRegistry()
+                || !Objects.equals(a.getDialect().getId(), b.getDialect().getId())
+                || a.getDialect().getSpecificationVersion() != b.getDialect().getSpecificationVersion()) {
+            return false;
+        }
+        // Copies within one document can share their schema node. Separate anonymous
+        // documents must not compare equal merely because they have the same location.
+        if (a.getSchemaResources() == b.getSchemaResources() && first.getSchemaNode() == second.getSchemaNode()) {
+            return true;
+        }
+        // Without registry caching, a reference may reload the same identified resource.
+        // Compare its content as well as its location, since callers can load different
+        // schemas at the same location. An empty IRI is not a resource identifier.
+        AbsoluteIri iri = location.getAbsoluteIri();
+        return iri != null && !iri.toString().isEmpty()
+                && first.getSchemaNode().equals(second.getSchemaNode())
+                && first.findSchemaResourceRoot().getSchemaNode().equals(second.findSchemaResourceRoot().getSchemaNode());
+    }
+
     // Only active, non-validating walks participate. A sibling reference is free
     // to revisit the same schema once the previous branch returns.
     WalkFrame walkFrame;
@@ -448,6 +534,7 @@ public class ExecutionContext {
         private final List<Error> callerErrors = errors;
         private final WalkConfig callerWalkConfig = walkConfig;
         private final WalkFrame callerWalkFrame = walkFrame;
+        private final SingletonFrame callerSingletonFrame = singletonFrame;
         private EvaluationAnnotations callerAnnotations = annotations;
         private final DiscriminatorMapping callerMapping = discriminatorMapping;
         private final boolean predicate;
@@ -458,6 +545,7 @@ public class ExecutionContext {
             structuredOutput = format instanceof OutputFormat.List || format instanceof OutputFormat.Hierarchical;
             // Formatted calls evaluate independent nodes at the same root instance location.
             walkFrame = null;
+            singletonFrame = null;
             discriminatorMapping = new DiscriminatorMapping(new HashMap<>());
             errors = new ArrayList<>();
             failFast = null;
@@ -498,6 +586,7 @@ public class ExecutionContext {
         public void close() {
             walkConfig = callerWalkConfig;
             walkFrame = callerWalkFrame;
+            singletonFrame = callerSingletonFrame;
             discriminatorMapping = callerMapping;
             if (predicate || structuredOutput) {
                 annotations = callerAnnotations;
@@ -565,6 +654,25 @@ public class ExecutionContext {
             this.walkConfig = WalkConfig.getInstance();
         }
         return this.walkConfig;
+    }
+
+    /**
+     * Gets the effective defaults strategy for the current instance location.
+     * A synthesized singleton must not cause defaults to mutate the original
+     * instance. Suppression is limited to its item subtree; independent
+     * formatted evaluations, sibling walks and separate roots retain defaults.
+     *
+     * @param rootNode the root of the instance being walked
+     * @param instanceLocation the location being walked
+     * @return the effective defaults strategy
+     */
+    public ApplyDefaultsStrategy getApplyDefaultsStrategy(JsonNode rootNode, NodePath instanceLocation) {
+        for (SingletonFrame frame = singletonFrame; frame != null; frame = frame.parent) {
+            if (frame.rootNode == rootNode && frame.containsItem(instanceLocation)) {
+                return ApplyDefaultsStrategy.EMPTY_APPLY_DEFAULTS_STRATEGY;
+            }
+        }
+        return getWalkConfig().getApplyDefaultsStrategy();
     }
 
     /**
