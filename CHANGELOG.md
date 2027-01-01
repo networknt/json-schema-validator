@@ -45,6 +45,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- A custom error message with braces that are not valid `MessageFormat` arguments, such as `Use the form {name}`, is now reported as written. Reading it used to throw `IllegalArgumentException`.
 - Reusing a `SchemaLoader.Builder` no longer modifies previously built loaders or adds duplicate automatic remote resource loaders.
 - Hierarchical validation output attaches details from repeated evaluations of the same subschema to the correct instance parent.
 - With Draft 7, `contentMediaType: application/json` now rejects empty or whitespace-only strings, including after Base64 decoding. [#1546](https://github.com/networknt/json-schema-validator/pull/1546)
