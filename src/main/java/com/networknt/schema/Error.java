@@ -28,6 +28,8 @@ import com.networknt.schema.path.NodePath;
 import com.networknt.schema.utils.CachingSupplier;
 import com.networknt.schema.utils.Strings;
 
+import java.text.ChoiceFormat;
+import java.text.Format;
 import java.text.MessageFormat;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -404,8 +406,20 @@ public class Error {
                 }
                 if (this.message.contains("{")) {
                     messageSupplier = new CachingSupplier<>(() -> {
-                        MessageFormat format = new MessageFormat(this.message);
-                        return format.format(getMessageArguments());
+                        try {
+                            MessageFormat format = new MessageFormat(this.message);
+                            // ChoiceFormat accepts an empty set of choices but fails on numeric input.
+                            for (Format argumentFormat : format.getFormats()) {
+                                if (argumentFormat instanceof ChoiceFormat
+                                        && ((ChoiceFormat) argumentFormat).getLimits().length == 0) {
+                                    return this.message;
+                                }
+                            }
+                            return format.format(getMessageArguments());
+                        } catch (IllegalArgumentException e) {
+                            // Preserve the entire message for invalid patterns or incompatible argument types.
+                            return this.message;
+                        }
                     });
                 } else {
                     messageSupplier = message::toString;
