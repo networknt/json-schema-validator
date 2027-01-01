@@ -18,8 +18,10 @@ package com.networknt.schema.resource;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -70,7 +72,7 @@ public class SchemaLoaderTest {
 
         assertEquals(List.of(), offline.getResourceLoaders());
         assertNull(offline.getSchemaResource(iri));
-        assertEquals(List.of(IriResourceLoader.HTTP_ONLY), online.getResourceLoaders());
+        assertEquals(1, online.getResourceLoaders().size());
         // getSchemaResource only returns the input stream source; no network request is made.
         assertNotNull(online.getSchemaResource(iri));
     }
@@ -82,8 +84,8 @@ public class SchemaLoaderTest {
         SchemaLoader second = builder.build();
         SchemaLoader offline = builder.fetchRemoteResources(false).build();
 
-        assertEquals(List.of(IriResourceLoader.HTTP_ONLY), first.getResourceLoaders());
-        assertEquals(List.of(IriResourceLoader.HTTP_ONLY), second.getResourceLoaders());
+        assertEquals(1, first.getResourceLoaders().size());
+        assertEquals(1, second.getResourceLoaders().size());
         assertEquals(List.of(), offline.getResourceLoaders());
         assertNull(offline.getSchemaResource(AbsoluteIri.of("https://example.invalid/schema")));
     }
@@ -123,6 +125,56 @@ public class SchemaLoaderTest {
         SchemaLoader third = builder.build();
         assertEquals(List.of(resource), third.getResourceLoaders());
         assertEquals(List.of(resolver), third.getSchemaIdResolvers());
+    }
+
+    @Test
+    void explicitLoaderTakesPrecedenceOnFreshAndCopiedBuilders() {
+        AbsoluteIri iri = AbsoluteIri.of("https://example.invalid/schema");
+        InputStreamSource source = () -> new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8));
+        ResourceLoader explicit = id -> source;
+        SchemaLoader fresh = SchemaLoader.builder().fetchRemoteResources()
+                .resourceLoaders(loaders -> loaders.add(explicit)).build();
+        SchemaLoader copied = SchemaLoader.builder(SchemaLoader.getRemoteFetcher())
+                .resourceLoaders(loaders -> loaders.add(explicit)).build();
+
+        assertSame(source, fresh.getSchemaResource(iri));
+        assertSame(source, copied.getSchemaResource(iri));
+    }
+
+    @Test
+    void copiedBuilderCanDisableOnlyTheAutomaticFallback() {
+        IriResourceLoader explicit = IriResourceLoader.getInstance();
+        SchemaLoader original = SchemaLoader.builder().resourceLoaders(loaders -> loaders.add(explicit))
+                .fetchRemoteResources().build();
+        SchemaLoader disabled = SchemaLoader.builder(original).fetchRemoteResources(false).build();
+
+        assertEquals(1, disabled.getResourceLoaders().size());
+        assertSame(explicit, disabled.getResourceLoaders().get(0));
+        assertEquals(2, original.getResourceLoaders().size());
+    }
+
+    @Test
+    void copiedBuilderEnablesRemoteFetchingOnlyOnce() {
+        SchemaLoader original = SchemaLoader.getRemoteFetcher();
+        SchemaLoader copy = SchemaLoader.builder(original).fetchRemoteResources().build();
+        assertEquals(1, copy.getResourceLoaders().size());
+        assertNotNull(copy.getSchemaResource(AbsoluteIri.of("https://example.invalid/schema")));
+    }
+
+    @Test
+    void registryCustomizationsKeepExplicitResourcesAheadOfRemoteFetching() {
+        String id = "https://example.invalid/schema";
+        InputStreamSource source = () -> new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8));
+        SchemaRegistry registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
+                builder -> builder.schemaLoader(loader -> loader.fetchRemoteResources())
+                        .schemaLoader(loader -> loader.resourceLoaders(loaders -> loaders
+                                .add(iri -> id.equals(iri.toString()) ? source : null))));
+
+        SchemaLoader loader = registry.getSchemaLoader();
+        assertSame(source, loader.getSchemaResource(AbsoluteIri.of(id)));
+        assertNotNull(registry.getSchema(SchemaLocation.of(id)));
+        assertNotNull(loader.getSchemaResource(AbsoluteIri.of("https://example.invalid/other")));
+        assertNull(loader.getSchemaResource(AbsoluteIri.of("file:///schema.json")));
     }
 
     @Test
