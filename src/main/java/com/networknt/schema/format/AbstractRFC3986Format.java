@@ -48,13 +48,19 @@ public abstract class AbstractRFC3986Format implements Format {
         }
         Matcher ipFuture = IP_FUTURE_AUTHORITY.matcher(value);
         if (ipFuture.lookingAt()) {
+            String host = ipFuture.group(3);
             try {
                 uri = parseEncoded(value.substring(0, ipFuture.start(3)) + "%5B"
-                        + value.substring(ipFuture.start(3) + 1, ipFuture.end(3) - 1) + "%5D"
-                        + value.substring(ipFuture.end(3)));
+                        + host.substring(1, host.length() - 1) + "%5D" + value.substring(ipFuture.end(3)));
             } catch (URISyntaxException e) {
                 return false;
             }
+            String userInfo = ipFuture.group(2) == null ? null
+                    : ipFuture.group(2).substring(0, ipFuture.group(2).length() - 1);
+            // the authority passed isValidAuthority, so only [ ":" *DIGIT ] can follow the host in it
+            String afterHost = authority.substring(authority.indexOf(']') + 1);
+            String port = afterHost.isEmpty() ? null : afterHost.substring(1);
+            return isWellFormed(uri) && validateIpFuture(uri, userInfo, host, port);
         }
         return check(uri);
     }
@@ -65,12 +71,42 @@ public abstract class AbstractRFC3986Format implements Format {
      * {@link URI} cannot parse an IPvFuture host, such as {@code [v1.fe80::a+en1]}, although RFC 3986 allows it in
      * an IP-literal. For a value with such a host, the uri has the brackets of the host percent-encoded, so its
      * authority is registry-based: {@link URI#getHost()} returns null, and {@link URI#getAuthority()} returns the
-     * authority of the value, such as {@code [v1.fe80::a+en1]}.
+     * authority of the value, such as {@code [v1.fe80::a+en1]}. Such a value is checked with
+     * {@link #validateIpFuture(URI, String, String, String)}, which calls this.
      *
      * @param uri the uri to match
      * @return true if matches
      */
     protected abstract boolean validate(URI uri);
+
+    /**
+     * Determines if a value whose host is an IPvFuture, such as {@code http://u@[v1.fe80::a+en1]:8080/}, matches the
+     * format.
+     * <p>
+     * The uri is the one {@link #validate(URI)} describes: its authority is registry-based, so
+     * {@link URI#getUserInfo()} returns null and {@link URI#getPort()} returns -1 even when the value has a userinfo or
+     * a port. So that a {@link #validate(URI)} that restricts them does not accept such a value without seeing them,
+     * this accepts a value with a userinfo or a port only for the built-in {@code uri}, {@code uri-reference},
+     * {@code iri} and {@code iri-reference} formats. For any other class, including a subclass of a built-in format,
+     * such a value is rejected, as it was before IPvFuture hosts were supported; a subclass can override this to check
+     * the parts itself.
+     *
+     * @param uri the uri, with the brackets of the host percent-encoded
+     * @param userInfo the raw userinfo of the value, without the {@code "@"}, or null if it has none
+     * @param host the IP-literal of the value, with the brackets, such as {@code [v1.fe80::a+en1]}
+     * @param port the port of the value, without the {@code ":"}, which is {@code *DIGIT} and so may be empty, or
+     *             null if it has none
+     * @return true if matches
+     */
+    protected boolean validateIpFuture(URI uri, String userInfo, String host, String port) {
+        return validate(uri) && (isBuiltIn() || (userInfo == null && port == null));
+    }
+
+    private boolean isBuiltIn() {
+        Class<?> type = getClass();
+        return type == UriFormat.class || type == UriReferenceFormat.class || type == IriFormat.class
+                || type == IriReferenceFormat.class;
+    }
 
     /**
      * Parses the value. An IPvFuture host, such as {@code [v1.fe80::a+en1]}, is replaced with the IPv6 address
@@ -171,8 +207,11 @@ public abstract class AbstractRFC3986Format implements Format {
     }
 
     private boolean check(URI uri) {
-        return !containsMisplacedBracket(uri) && !(isInternationalized() && containsNonIriCharacter(uri.toString()))
-                && validate(uri);
+        return isWellFormed(uri) && validate(uri);
+    }
+
+    private boolean isWellFormed(URI uri) {
+        return !containsMisplacedBracket(uri) && !(isInternationalized() && containsNonIriCharacter(uri.toString()));
     }
 
     /**

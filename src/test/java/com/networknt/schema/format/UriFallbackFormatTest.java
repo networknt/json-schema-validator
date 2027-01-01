@@ -169,9 +169,72 @@ class UriFallbackFormatTest {
                 return super.validate(uri);
             }
         };
-        assertTrue(format.matches(null, "http://u@[v1.fe80::a+en1]:8080/p"));
+        assertTrue(format.matches(null, "http://[v1.fe80::a+en1]/p"));
         assertNull(authority[0]);
-        assertEquals("u@[v1.fe80::a+en1]:8080", authority[1]);
+        assertEquals("[v1.fe80::a+en1]", authority[1]);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "http://[v1.x]/, true",
+            "http://u@[v1.x]/, false",
+            "http://[v1.x]:8080/, false",
+            "http://u@[v1.x]:8080/, false",
+            "http://u:p@[v1.x]:/, false"
+    })
+    void subclassKeepsUserInfoAndPortRestrictions(String value, boolean valid) {
+        // validate(URI) cannot see the userinfo or the port of an IPvFuture authority
+        AbstractRFC3986Format format = new UriFormat() {
+            @Override
+            protected boolean validate(URI uri) {
+                return super.validate(uri) && uri.getUserInfo() == null && uri.getPort() == -1;
+            }
+        };
+        assertEquals(valid, format.matches(null, value));
+        assertTrue(format.matches(null, "http://[::1]/"));
+        assertFalse(format.matches(null, "http://u@[::1]:8080/"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "http://[v1.x]/\u00E9, true",
+            "http://u@[v1.x]/\u00E9, false",
+            "http://[v1.x]:8080/\u00E9, false",
+            "http://u@[v1.x]:8080/\u00E9, false"
+    })
+    void iriSubclassKeepsUserInfoAndPortRestrictions(String value, boolean valid) {
+        AbstractRFC3986Format format = new IriFormat() {
+            @Override
+            protected boolean validateIri(URI uri) {
+                return super.validateIri(uri) && uri.getUserInfo() == null && uri.getPort() == -1;
+            }
+        };
+        assertEquals(valid, format.matches(null, value));
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {
+            "http://[v1.x]/ | null | [v1.x] | null",
+            "http://u:p%41@[VF.fe80::a+en1]:8080/p?q | u:p%41 | [VF.fe80::a+en1] | 8080",
+            "//@[v1.x]:/ | '' | [v1.x] | ''",
+            "http://u@[v1.x]?q | u | [v1.x] | null"
+    }, delimiter = '|', nullValues = "null")
+    void subclassGetsIPvFutureParts(String value, String userInfo, String host, String port) {
+        String[] parts = new String[3];
+        AbstractRFC3986Format format = new UriReferenceFormat() {
+            @Override
+            protected boolean validateIpFuture(URI uri, String actualUserInfo, String actualHost,
+                    String actualPort) {
+                parts[0] = actualUserInfo;
+                parts[1] = actualHost;
+                parts[2] = actualPort;
+                return validate(uri);
+            }
+        };
+        assertTrue(format.matches(null, value));
+        assertEquals(userInfo, parts[0]);
+        assertEquals(host, parts[1]);
+        assertEquals(port, parts[2]);
     }
 
     @Test
