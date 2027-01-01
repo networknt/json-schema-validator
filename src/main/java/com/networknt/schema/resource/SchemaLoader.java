@@ -180,8 +180,13 @@ public class SchemaLoader {
 
     public static Builder builder(SchemaLoader copy) {
         Builder builder = new Builder();
-        if (!copy.getResourceLoaders().isEmpty()) {
-            builder.resourceLoaders(r -> r.values(c -> c.addAll(copy.resourceLoaders)));
+        for (ResourceLoader loader : copy.getResourceLoaders()) {
+            if (loader == IriResourceLoader.HTTP_ONLY) {
+                // Rebuild the fallback last, after any new explicit loaders.
+                builder.fetchRemoteResources();
+            } else {
+                builder.getResourceLoadersBuilder().add(loader);
+            }
         }
         if (!copy.getSchemaIdResolvers().isEmpty()) {
             builder.schemaIdResolvers(r -> r.values(c -> c.addAll(copy.schemaIdResolvers)));
