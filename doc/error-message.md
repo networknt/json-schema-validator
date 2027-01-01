@@ -77,7 +77,7 @@ For the keywords `required` and `dependencies`, different messages can be specif
 }
 ```
 ### Example 4 :
-The message can use arguments but note that single quotes need to be escaped as `java.text.MessageFormat` will be used to format the message.
+Custom messages can use numbered arguments such as `{0}` and `{1}`. When using arguments, double each literal single quote as shown below.
 
 ```json
 {
@@ -100,6 +100,18 @@ The message can use arguments but note that single quotes need to be escaped as 
   }
 }
 ```
+
+## Formatting and literal text
+
+Schema messages and patterns passed to `Error.builder().message(...)` use the same formatting rules.
+Messages containing an opening brace are processed by `java.text.MessageFormat`.
+If it rejects the pattern or an argument has an incompatible type, the entire original message is returned.
+For example, `Got {0}, use {name}` stays exactly as written, including `{0}`.
+A choice pattern with no alternatives, such as `{1,choice,zero}`, also preserves the original message.
+
+Quote literal braces with single quotes. Some malformed patterns are accepted silently by
+`MessageFormat`, so the fallback cannot catch them. For example, `Use {{ here` can lose everything
+after `Use `. Write `Use '{{' here` to display `Use {{ here`.
 
 ## Format
 ```json
