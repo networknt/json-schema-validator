@@ -1,12 +1,15 @@
 package com.networknt.schema;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.networknt.schema.output.OutputUnit;
 
@@ -50,9 +53,9 @@ class CustomMessageBracesTest {
         assertEquals(message, error.getMessage());
     }
 
-    @Test
-    void malformedChoicePreservesMessageInBothOutputFormats() {
-        String message = "Got {1,choice,zero} items";
+    @ParameterizedTest
+    @ValueSource(strings = { "Got {1,choice,zero} items", "Got {1,choice,0#{1,choice,zero}|1#some} items" })
+    void malformedChoicePreservesMessageInBothOutputFormats(String message) {
         Schema schema = registry().getSchema("{\"minItems\":2,\"errorMessage\":{\"minItems\":\"" + message + "\"}}");
         OutputUnit list = schema.validate("[]", InputFormat.JSON, OutputFormat.LIST);
         assertEquals(message, list.getDetails().get(0).getErrors().get("minItems"));
@@ -61,9 +64,41 @@ class CustomMessageBracesTest {
     }
 
     @Test
+    void ignoresMalformedChoiceInUnselectedBranch() {
+        String message = "Got {1,choice,0#{1,choice,zero}|1#some} items";
+        Error error = Error.builder().message(message).arguments(2, 1).build();
+        assertEquals("Got some items", error.getMessage());
+    }
+
+    @Test
     void stillFormatsValidChoices() {
         Error error = Error.builder().message("{0,choice,1#one item|1<{0} items}").arguments(2).build();
         assertEquals("2 items", error.getMessage());
+    }
+
+    @Test
+    void propagatesArgumentToStringFailureInSelectedChoice() {
+        ArrayIndexOutOfBoundsException failure = new ArrayIndexOutOfBoundsException();
+        Object argument = new Object() {
+            @Override
+            public String toString() {
+                throw failure;
+            }
+        };
+        Error error = Error.builder().message("{0,choice,0#{1}|1#one}").arguments(0, argument).build();
+        assertSame(failure, assertThrows(ArrayIndexOutOfBoundsException.class, error::getMessage));
+    }
+
+    @Test
+    void propagatesArgumentRetrievalFailure() {
+        ArrayIndexOutOfBoundsException failure = new ArrayIndexOutOfBoundsException();
+        Error error = new Error.Builder() {
+            @Override
+            protected Object[] getMessageArguments() {
+                throw failure;
+            }
+        }.message("Got {0}").build();
+        assertSame(failure, assertThrows(ArrayIndexOutOfBoundsException.class, error::getMessage));
     }
 
     @Test
