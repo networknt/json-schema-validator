@@ -29,8 +29,10 @@ import com.networknt.schema.utils.CachingSupplier;
 import com.networknt.schema.utils.Strings;
 
 import java.text.ChoiceFormat;
+import java.text.FieldPosition;
 import java.text.Format;
 import java.text.MessageFormat;
+import java.text.ParsePosition;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
@@ -406,16 +408,9 @@ public class Error {
                 }
                 if (this.message.contains("{")) {
                     messageSupplier = new CachingSupplier<>(() -> {
+                        Object[] arguments = getMessageArguments();
                         try {
-                            MessageFormat format = new MessageFormat(this.message);
-                            // ChoiceFormat accepts an empty set of choices but fails on numeric input.
-                            for (Format argumentFormat : format.getFormats()) {
-                                if (argumentFormat instanceof ChoiceFormat
-                                        && ((ChoiceFormat) argumentFormat).getLimits().length == 0) {
-                                    return this.message;
-                                }
-                            }
-                            return format.format(getMessageArguments());
+                            return formatMessage(new MessageFormat(this.message), arguments);
                         } catch (IllegalArgumentException e) {
                             // Preserve the entire message for invalid patterns or incompatible argument types.
                             return this.message;
@@ -433,6 +428,36 @@ public class Error {
             return new Error(keyword, evaluationPath, schemaLocation, instanceLocation,
                     arguments, details, messageKey, messageSupplier, this.instanceNode, this.schemaNode,
                     this.customMessage);
+        }
+
+        private static String formatMessage(MessageFormat format, Object[] arguments) {
+            Format[] formats = format.getFormats();
+            for (int i = 0; i < formats.length; i++) {
+                if (formats[i] instanceof ChoiceFormat) {
+                    ChoiceFormat choice = (ChoiceFormat) formats[i];
+                    if (choice.getLimits().length == 0) {
+                        throw new IllegalArgumentException("Choice pattern has no alternatives");
+                    }
+                    // MessageFormat reparses a selected choice containing braces. Apply the same
+                    // empty-choice check to that branch at the point it would normally be formatted.
+                    format.setFormat(i, new Format() {
+                        private static final long serialVersionUID = 1L;
+
+                        @Override
+                        public StringBuffer format(Object value, StringBuffer output, FieldPosition position) {
+                            String selected = choice.format(value);
+                            return output.append(selected.indexOf('{') < 0 ? selected
+                                    : formatMessage(new MessageFormat(selected, format.getLocale()), arguments));
+                        }
+
+                        @Override
+                        public Object parseObject(String source, ParsePosition position) {
+                            return choice.parseObject(source, position);
+                        }
+                    });
+                }
+            }
+            return format.format(arguments);
         }
 
         protected Object[] getMessageArguments() {
