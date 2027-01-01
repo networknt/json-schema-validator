@@ -22,10 +22,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.net.URLEncoder;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class IPvFutureFormatTest {
     @ParameterizedTest
@@ -84,6 +88,28 @@ class IPvFutureFormatTest {
             }
         }
         throw new AssertionError(name);
+    }
+
+    static Stream<Arguments> bidiCases() {
+        Stream.Builder<Arguments> cases = Stream.builder();
+        for (Format format : new Format[] { new IriFormat(), new IriReferenceFormat() }) {
+            for (String template : new String[] { "http://u%s@[v1.x]/", "http://[v1.x]/a%sb",
+                    "http://[v1.x]/?q=%s", "http://[v1.x]/#%s" }) {
+                for (int cp : new int[] { 0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E,
+                        0x061C, 0x2066, 0x2067, 0x2068, 0x2069 }) {
+                    cases.add(Arguments.of(format, template, cp));
+                }
+            }
+        }
+        return cases.build();
+    }
+
+    @ParameterizedTest
+    @MethodSource("bidiCases")
+    void rejectsOnlyLiteralBidiFormatting(Format format, String template, int codePoint) throws Exception {
+        String control = Character.toString((char) codePoint);
+        assertTrue(format.matches(null, String.format(template, URLEncoder.encode(control, "UTF-8"))));
+        assertFalse(format.matches(null, String.format(template, control)));
     }
 
     @Test

@@ -62,7 +62,7 @@ public abstract class AbstractRFC3986Format implements Format {
         }
         String userInfo = matcher.group(2);
         if (this instanceof IriFormat || this instanceof IriReferenceFormat) {
-            if (containsNonIriCharacter(value)) {
+            if (containsNonIriCharacter(value) || containsBidiFormatting(value)) {
                 return false;
             }
         } else if (userInfo != null && userInfo.chars().anyMatch(ch -> ch >= 0x80)) {
@@ -74,6 +74,19 @@ public abstract class AbstractRFC3986Format implements Format {
 
     private static boolean containsBracket(String value) {
         return value != null && (value.indexOf('[') != -1 || value.indexOf(']') != -1);
+    }
+
+    // RFC 3987 section 4.1 formatting characters, plus ALM and the directional isolates.
+    // Check the raw IRI so percent-encoded characters remain valid.
+    private static boolean containsBidiFormatting(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (ch == '\u061C' || ch == '\u200E' || ch == '\u200F' || (ch >= '\u202A' && ch <= '\u202E')
+                    || (ch >= '\u2066' && ch <= '\u2069')) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
