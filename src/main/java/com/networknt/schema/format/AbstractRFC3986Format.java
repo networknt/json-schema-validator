@@ -55,9 +55,68 @@ public abstract class AbstractRFC3986Format implements Format {
             }
             return handleException(new URISyntaxException(value, e.getReason(), index));
         }
+        // URI permits raw brackets in queries and fragments and treats the encoded
+        // host as a registry-based authority, skipping the server userinfo checks.
+        if (containsBracket(uri.getRawQuery()) || containsBracket(uri.getRawFragment())) {
+            return false;
+        }
         String userInfo = matcher.group(2);
+        if (this instanceof IriFormat || this instanceof IriReferenceFormat) {
+            if (containsNonIriCharacter(value)) {
+                return false;
+            }
+        } else if (userInfo != null && userInfo.chars().anyMatch(ch -> ch >= 0x80)) {
+            return false;
+        }
         return validateIpFuture(uri, userInfo == null ? null : userInfo.substring(0, userInfo.length() - 1),
                 host, matcher.group(4));
+    }
+
+    private static boolean containsBracket(String value) {
+        return value != null && (value.indexOf('[') != -1 || value.indexOf(']') != -1);
+    }
+
+    /**
+     * Determines if the value contains a non-ASCII character that RFC 3987 does not allow: one that is not
+     * {@code ucschar}, or {@code iprivate} outside the query. {@link URI} accepts any character that is not a control
+     * or a space, including private-use characters, noncharacters such as U+FDD0 and U+FFFE, and lone surrogates.
+     */
+    private static boolean containsNonIriCharacter(String value) {
+        // the query starts at the first "?" and ends at the first "#", since neither can occur before it
+        boolean query = false;
+        boolean fragment = false;
+        int i = 0;
+        while (i < value.length()) {
+            int cp = value.codePointAt(i);
+            if (cp == '#' && !fragment) {
+                fragment = true;
+                query = false;
+            } else if (cp == '?' && !fragment) {
+                query = true;
+            } else if (cp >= 0x80 && !isUcschar(cp) && !(query && isIprivate(cp))) {
+                return true;
+            }
+            i += Character.charCount(cp);
+        }
+        return false;
+    }
+
+    /**
+     * RFC 3987 {@code iprivate}, which is allowed only in the query.
+     */
+    private static boolean isIprivate(int cp) {
+        return (cp >= 0xE000 && cp <= 0xF8FF) || (cp >= 0xF0000 && cp <= 0xFFFFD) || (cp >= 0x100000 && cp <= 0x10FFFD);
+    }
+
+    /**
+     * RFC 3987 {@code ucschar}.
+     */
+    private static boolean isUcschar(int cp) {
+        if (cp < 0x10000) {
+            return (cp >= 0xA0 && cp <= 0xD7FF) || (cp >= 0xF900 && cp <= 0xFDCF) || (cp >= 0xFDF0 && cp <= 0xFFEF);
+        }
+        // %x10000-1FFFD / %x20000-2FFFD / ... / %xD0000-DFFFD / %xE1000-EFFFD
+        return cp <= 0xEFFFD && (cp & 0xFFFF) <= 0xFFFD && !(cp >= 0xE0000 && cp < 0xE1000);
     }
 
     /**
