@@ -420,8 +420,9 @@ public class Error {
                                 }
                             }
                             return format.format(getMessageArguments());
-                        } catch (IllegalArgumentException e) {
-                            // Preserve the entire message for invalid patterns or incompatible argument types.
+                        } catch (IllegalArgumentException | ArrayIndexOutOfBoundsException e) {
+                            // Invalid patterns and incompatible arguments cannot be formatted. A selected
+                            // choice branch can also contain an empty nested ChoiceFormat.
                             return this.message;
                         }
                     });

@@ -7,6 +7,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.networknt.schema.output.OutputUnit;
 
@@ -50,14 +51,21 @@ class CustomMessageBracesTest {
         assertEquals(message, error.getMessage());
     }
 
-    @Test
-    void malformedChoicePreservesMessageInBothOutputFormats() {
-        String message = "Got {1,choice,zero} items";
+    @ParameterizedTest
+    @ValueSource(strings = { "Got {1,choice,zero} items", "Got {1,choice,0#{1,choice,zero}|1#some} items" })
+    void malformedChoicePreservesMessageInBothOutputFormats(String message) {
         Schema schema = registry().getSchema("{\"minItems\":2,\"errorMessage\":{\"minItems\":\"" + message + "\"}}");
         OutputUnit list = schema.validate("[]", InputFormat.JSON, OutputFormat.LIST);
         assertEquals(message, list.getDetails().get(0).getErrors().get("minItems"));
         OutputUnit hierarchical = schema.validate("[]", InputFormat.JSON, OutputFormat.HIERARCHICAL);
         assertEquals(message, hierarchical.getErrors().get("minItems"));
+    }
+
+    @Test
+    void ignoresMalformedChoiceInUnselectedBranch() {
+        String message = "Got {1,choice,0#{1,choice,zero}|1#some} items";
+        Error error = Error.builder().message(message).arguments(2, 1).build();
+        assertEquals("Got some items", error.getMessage());
     }
 
     @Test
