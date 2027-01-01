@@ -341,6 +341,25 @@ List<Error> errors = schema.validate(input, InputFormat.JSON, executionContext -
 });
 ```
 
+### Loading schemas from other locations
+
+`SchemaLoader.builder().fetchRemoteResources().build()` and `SchemaLoader.getRemoteFetcher()` enable
+an HTTP and HTTPS fallback after schema ID mapping, classpath lookup and explicitly configured loaders.
+If you previously relied on this fallback for local files, register a loader for the files you trust.
+For example, the following loader serves one known file without enabling network access.
+
+```java
+Path schemaFile = Path.of("schemas", "common.json").toAbsolutePath();
+String schemaId = schemaFile.toUri().toString();
+SchemaLoader loader = SchemaLoader.builder()
+        .resourceLoaders(loaders -> loaders.add(iri -> schemaId.equals(iri.toString())
+                ? () -> Files.newInputStream(schemaFile) : null))
+        .build();
+```
+
+An explicitly registered `IriResourceLoader` supports all URL protocols available in the runtime.
+Use it only with trusted resource locations.
+
 ### Validating a schema against a meta-schema
 
 The following example demonstrates how a schema is validated against a meta-schema of a dialect.
@@ -651,7 +670,7 @@ The library assumes that the schemas being loaded are trusted. This security mod
 
 | Issue               | Description                                                                                                                                                                                                | Mitigation                                                                                                                                                                     |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Schema Loading      | The library by default will load schemas from the classpath and over the internet if needed.                                                                                                               | The `SchemaLoader` can be configured to block or allow certain IRIs for schema retrieval. The predicates also apply to each redirect target that `IriResourceLoader` follows, but not to one followed by a subclass of `IriResourceLoader` or by another `ResourceLoader`: such a loader must apply the policy itself, for example by passing it to the `IriResourceLoader(Predicate<AbsoluteIri>)` constructor. A prefix check should end with `/`, since `http://example.com` is also a prefix of `http://example.com.evil/`. |
+| Schema Loading      | The default loader uses classpath resources. Remote fetching is disabled by default.                                                                                                               | The `SchemaLoader` can be configured to block or allow certain IRIs for schema retrieval. The predicates also apply to each redirect target that `IriResourceLoader` follows, but not to one followed by a subclass of `IriResourceLoader` or by another `ResourceLoader`: such a loader must apply the policy itself, for example by passing it to the `IriResourceLoader(Predicate<AbsoluteIri>)` constructor. A prefix check should end with `/`, since `http://example.com` is also a prefix of `http://example.com.evil/`. |
 | Schema Caching      | The library by default preloads and caches references when loading schemas.                                                                                                                                | Set `cacheRefs` option in `SchemaRegistryConfig` to false.                                                                                                                     |
 | Regular Expressions | The library does not validate if a given regular expression is susceptible to denial of service ([ReDoS](https://owasp.org/www-community/attacks/Regular_expression_Denial_of_Service_-_ReDoS)).           | An `AllowRegularExpressionFactory` can be configured to perform validation on the regular expressions that are allowed.                                                        |
 | Validation Errors   | The library by default attempts to return all validation errors. The use of applicators such as `allOf` with a large number of schemas may result in a large number of validation errors taking up memory. | `failFast`, `OutputFormat.BOOLEAN`, and `OutputFormat.FLAG` can reduce work in some cases, but do not bound validation work or internal error allocation. See [Recursive applicators](#recursive-applicators). |

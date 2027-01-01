@@ -56,7 +56,7 @@ public class SchemaLoader {
     }
 
     /**
-     * Gets the schema loader the does remote fetching.
+     * Gets the schema loader with an HTTP and HTTPS fallback.
      * 
      * @return the schema loader that does remote fetching
      */
@@ -69,12 +69,8 @@ public class SchemaLoader {
     protected final Predicate<AbsoluteIri> allow;
     protected final Predicate<AbsoluteIri> block;
 
-    /**
-     * Used in place of an {@link IriResourceLoader} without a redirect filter, such as
-     * {@link IriResourceLoader#getInstance()}: applies {@link #isAllowed(AbsoluteIri)} to each redirect target. Null
-     * if there are no allow or block predicates.
-     */
-    private final IriResourceLoader redirectPolicyLoader;
+    // Cache the automatic fallback with this loader's redirect policy.
+    private final IriResourceLoader remoteLoader;
 
     public SchemaLoader(ResourceLoader resourceLoader) {
         this(Collections.emptyList(), Collections.singletonList(resourceLoader));
@@ -94,7 +90,8 @@ public class SchemaLoader {
         this.resourceLoaders = resourceLoaders;
         this.allow = allow;
         this.block = block;
-        this.redirectPolicyLoader = allow == null && block == null ? null : new IriResourceLoader(this::isAllowed);
+        this.remoteLoader = allow == null && block == null ? IriResourceLoader.HTTP_ONLY
+                : IriResourceLoader.HTTP_ONLY.withRedirectFilter(this::isAllowed);
     }
 
     public SchemaLoader(SchemaLoader copy) {
@@ -111,12 +108,13 @@ public class SchemaLoader {
      * @return the loader to use
      */
     private ResourceLoader applyRedirectPolicy(ResourceLoader loader) {
-        if (this.redirectPolicyLoader == null || loader.getClass() != IriResourceLoader.class) {
+        if (loader == IriResourceLoader.HTTP_ONLY) {
+            return this.remoteLoader;
+        }
+        if ((this.allow == null && this.block == null) || loader.getClass() != IriResourceLoader.class) {
             return loader;
         }
-        Predicate<AbsoluteIri> filter = ((IriResourceLoader) loader).getRedirectFilter();
-        return filter == null ? this.redirectPolicyLoader
-                : new IriResourceLoader(filter.and(this::isAllowed));
+        return ((IriResourceLoader) loader).withRedirectFilter(this::isAllowed);
     }
 
     /**
@@ -182,8 +180,13 @@ public class SchemaLoader {
 
     public static Builder builder(SchemaLoader copy) {
         Builder builder = new Builder();
-        if (!copy.getResourceLoaders().isEmpty()) {
-            builder.resourceLoaders(r -> r.values(c -> c.addAll(copy.resourceLoaders)));
+        for (ResourceLoader loader : copy.getResourceLoaders()) {
+            if (loader == IriResourceLoader.HTTP_ONLY) {
+                // Rebuild the fallback last, after any new explicit loaders.
+                builder.fetchRemoteResources();
+            } else {
+                builder.getResourceLoadersBuilder().add(loader);
+            }
         }
         if (!copy.getSchemaIdResolvers().isEmpty()) {
             builder.schemaIdResolvers(r -> r.values(c -> c.addAll(copy.schemaIdResolvers)));
@@ -223,13 +226,21 @@ public class SchemaLoader {
             return this;
         }
 
+        /**
+         * Enables or disables the HTTP and HTTPS fallback after schema ID resolution.
+         * Classpath resources and explicitly registered loaders retain precedence.
+         *
+         * @param fetch whether to enable the fallback (default false)
+         * @return the builder
+         */
         public Builder fetchRemoteResources(boolean fetch) {
             this.fetchRemoteResources = fetch;
             return this;
         }
 
         /**
-         * Adds the IriResourceLoader to allow fetching of remote resources.
+         * Enables the HTTP and HTTPS fallback. Register a {@link ResourceLoader}
+         * using {@link #resourceLoaders(Consumer)} for other schemes.
          *
          * @return the builder
          */
@@ -248,8 +259,7 @@ public class SchemaLoader {
         public SchemaLoader build() {
             ResourceLoaders resourceLoaders = new ResourceLoaders(resourceLoadersBuilder.build());
             if (this.fetchRemoteResources) {
-                // This ensures the IriResourceLoader is added at the end
-                resourceLoaders.add(IriResourceLoader.getInstance());
+                resourceLoaders.add(IriResourceLoader.HTTP_ONLY);
             }
             return new SchemaLoader(new SchemaIdResolvers(schemaIdResolversBuilder.build()), resourceLoaders,
                     this.allow, this.block);
