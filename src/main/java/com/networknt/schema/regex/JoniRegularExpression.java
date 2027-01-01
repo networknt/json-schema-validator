@@ -51,8 +51,9 @@ class JoniRegularExpression implements RegularExpression {
     JoniRegularExpression(String regex, Syntax syntax) {
         validate(regex);
         // In a multiline group Joni matches $ at the end and before what isNewLine accepts,
-        // but does not match ^ at the end after a line terminator
-        regex = RegularExpressions.replaceAnchors(regex, true);
+        // but does not match ^ at the end after a line terminator. After an assertion it
+        // does not search every position for a pattern that starts with .*
+        regex = RegularExpressions.replaceAnchorsAndDots(regex, true);
         byte[] bytes = regex.getBytes(StandardCharsets.UTF_8);
         this.pattern = new Regex(bytes, 0, bytes.length, Option.SINGLELINE, ECMAScriptUTF8Encoding.INSTANCE, syntax);
     }

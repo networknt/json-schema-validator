@@ -394,6 +394,34 @@ class JoniRegularExpressionTest {
         assertFalse(new JoniRegularExpression("(?m:(?<=^a)b)").matches("cab"));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "\n", "\r", "\u2028", "\u2029", "\r\n" })
+    void dotAfterAssertionShouldMatchAfterLineTerminator(String lineTerminator) {
+        String value = "a" + lineTerminator + " b";
+        assertTrue(new JoniRegularExpression("\\b.*b").matches(value));
+        assertTrue(new JoniRegularExpression("(\\b).*b").matches(value));
+        assertTrue(new JoniRegularExpression("\\b(.*)b").matches(value));
+        assertTrue(new JoniRegularExpression("\\b.{0,}b").matches(value));
+        assertFalse(new JoniRegularExpression("\\b.+b").matches(value));
+        assertFalse(new JoniRegularExpression("a.*b").matches(value));
+        assertFalse(new JoniRegularExpression("^.*b").matches(value));
+    }
+
+    @Test
+    void dotAfterAssertionShouldMatchAtLaterPosition() {
+        assertTrue(new JoniRegularExpression("\\B.*b").matches("ab"));
+        assertFalse(new JoniRegularExpression("\\B.*b").matches("a b"));
+        assertTrue(new JoniRegularExpression("(?m:$.*\\n)").matches("a\n"));
+        assertFalse(new JoniRegularExpression("(?m:$.*\\n)").matches("ab"));
+        assertTrue(new JoniRegularExpression("(?ms:^(?=a).*$)").matches("b\na"));
+        assertFalse(new JoniRegularExpression("(?ms:^(?=a).*$)").matches("ba"));
+        assertTrue(new JoniRegularExpression("(?ms:(?=a).*$)").matches("ba"));
+        assertFalse(new JoniRegularExpression("(?ms:(?=a).*$)").matches("b"));
+        assertTrue(new JoniRegularExpression("(?s:$.*)").matches("ab"));
+        assertTrue(new JoniRegularExpression("(?s:\\b.(?-s:.))").matches("b\na"));
+        assertFalse(new JoniRegularExpression("(?s:\\b.(?-s:.))").matches("b\n\na"));
+    }
+
     @Test
     void dollarInMultilineGroupShouldOnlyBeAnAnchor() {
         assertTrue(new JoniRegularExpression("(?m:^[$]$)").matches("a\n$"));

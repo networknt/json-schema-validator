@@ -82,14 +82,14 @@ public class RegularExpressionsTest {
     @ParameterizedTest
     @EnumSource(MultilineDollarAnchorInput.class)
     void dollarAnchorKeptInMultilineGroups(MultilineDollarAnchorInput input) {
-        String result = RegularExpressions.replaceAnchors(input.regex, true);
+        String result = RegularExpressions.replaceAnchorsAndDots(input.regex, true);
         assertEquals(input.result, result);
     }
 
     @ParameterizedTest
     @EnumSource(DollarAnchorInput.class)
     void dollarAnchorOutsideMultilineGroups(DollarAnchorInput input) {
-        String result = RegularExpressions.replaceAnchors(input.regex, true);
+        String result = RegularExpressions.replaceAnchorsAndDots(input.regex, true);
         assertEquals(input.result, result);
     }
 
@@ -97,7 +97,7 @@ public class RegularExpressionsTest {
 
     enum MultilineCaretAnchorInput {
         MULTILINE("(?m:^a)", "(?m:" + LINE_START + "a)"),
-        WITH_DOLLAR("(?m:^.*)$", "(?m:" + LINE_START + ".*)\\z"),
+        WITH_DOLLAR("(?m:^a)$", "(?m:" + LINE_START + "a)\\z"),
         NOT_MULTILINE("^a", "^a"),
         AFTER_MULTILINE("(?m:^a)^b", "(?m:" + LINE_START + "a)^b"),
         OTHER_FLAG("(?i:^a)", "(?i:^a)"),
@@ -126,7 +126,7 @@ public class RegularExpressionsTest {
     @ParameterizedTest
     @EnumSource(MultilineCaretAnchorInput.class)
     void caretAnchorReplacedInMultilineGroups(MultilineCaretAnchorInput input) {
-        String result = RegularExpressions.replaceAnchors(input.regex, true);
+        String result = RegularExpressions.replaceAnchorsAndDots(input.regex, true);
         assertEquals(input.result, result);
     }
 
@@ -134,6 +134,57 @@ public class RegularExpressionsTest {
     void caretAnchorKeptByDollarAnchors() {
         assertEquals("(?m:^a)", RegularExpressions.replaceDollarAnchors("(?m:^a)"));
         assertEquals("(?m:^a\\z)", RegularExpressions.replaceDollarAnchors("(?m:^a$)"));
+    }
+
+    private static final String DOT = "[^\\n\\r\\u2028\\u2029]";
+
+    enum DotInput {
+        AFTER_WORD_BOUNDARY("\\b.*b", "\\b" + DOT + "*b"),
+        AFTER_NOT_WORD_BOUNDARY("\\B.", "\\B" + DOT),
+        AFTER_LOOKAHEAD("(?=a).", "(?=a)" + DOT),
+        AFTER_NEGATIVE_LOOKAHEAD("(?!a).", "(?!a)" + DOT),
+        AFTER_LOOKBEHIND("(?<=a).", "(?<=a)" + DOT),
+        AFTER_NEGATIVE_LOOKBEHIND("(?<!a).", "(?<!a)" + DOT),
+        IN_LOOKAHEAD("(?=.)a", "(?=" + DOT + ")a"),
+        AFTER_MULTILINE_DOLLAR("(?m:$.)", "(?m:$" + DOT + ")"),
+        AFTER_MULTILINE_CARET("(?m:^.*)$", "(?m:" + LINE_START + DOT + "*)\\z"),
+        DOT_ALL("(?s:\\b.)", "(?s:\\b[\\s\\S])"),
+        DOT_ALL_WITH_OTHER_FLAGS("(?ms-i:\\b.)", "(?ms-i:\\b[\\s\\S])"),
+        DOT_ALL_OFF("(?-s:\\b.)", "(?-s:\\b" + DOT + ")"),
+        NESTED_DOT_ALL_OFF("(?s:\\b.(?-s:.).)", "(?s:\\b[\\s\\S](?-s:" + DOT + ")[\\s\\S])"),
+        AFTER_DOT_ALL("\\b(?s:.).", "\\b(?s:[\\s\\S])" + DOT),
+        BEFORE_ASSERTION(".*\\bb", ".*\\bb"),
+        NO_ASSERTION("a.*b", "a.*b"),
+        AFTER_CARET("^.*b", "^.*b"),
+        AFTER_DOLLAR("a$.", "a\\z" + DOT),
+        DOT_ALL_AFTER_DOLLAR("(?s:$.*)", "(?s:\\z[\\s\\S]*)"),
+        AFTER_NAMED_GROUP("(?<n>a).", "(?<n>a)."),
+        AFTER_BACKSPACE_IN_CHARACTER_CLASS("[\\b].", "[\\b]."),
+        AFTER_ESCAPED_BACKSLASH("\\\\b.", "\\\\b."),
+        ESCAPED("\\b\\.", "\\b\\."),
+        CHARACTER_CLASS("\\b[.]", "\\b[.]"),
+        ;
+
+        String regex;
+        String result;
+
+        DotInput(String regex, String result) {
+            this.regex = regex;
+            this.result = result;
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(DotInput.class)
+    void dotReplacedAfterAssertion(DotInput input) {
+        String result = RegularExpressions.replaceAnchorsAndDots(input.regex, true);
+        assertEquals(input.result, result);
+    }
+
+    @Test
+    void dotKeptByDollarAnchors() {
+        assertEquals("\\b.\\z", RegularExpressions.replaceDollarAnchors("\\b.$"));
+        assertEquals("(?s:\\b.)", RegularExpressions.replaceDollarAnchors("(?s:\\b.)"));
     }
 
     private static final Map<String, String> CHARACTER_CLASSES;

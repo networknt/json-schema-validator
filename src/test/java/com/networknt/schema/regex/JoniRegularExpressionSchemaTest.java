@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.networknt.schema.Error;
@@ -91,6 +92,22 @@ class JoniRegularExpressionSchemaTest {
         assertFalse(REGISTRY.getSchema("{\"pattern\":\"^.*$\"}").validate(instance, InputFormat.JSON).isEmpty());
         assertFalse(REGISTRY.getSchema("{\"pattern\":\"(?m:(?-m:^.*))$\"}").validate(instance, InputFormat.JSON)
                 .isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "a\\r b", "a\\u2028 b", "a\\u2029 b", "a\\n b", "a\\r\\n b" })
+    void dotAfterAssertionShouldMatchAfterLineTerminator(String value) {
+        String instance = "\"" + value + "\"";
+        assertTrue(REGISTRY.getSchema("{\"pattern\":\"\\\\b.*b\"}").validate(instance, InputFormat.JSON).isEmpty());
+        assertFalse(REGISTRY.getSchema("{\"pattern\":\"^.*b\"}").validate(instance, InputFormat.JSON).isEmpty());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "(?ms:^(?=a).*$), b\\na, true", "(?ms:^(?=a).*$), ba, false", "(?ms:(?=a).*$), ba, true",
+            "(?ms:(?=a).*$), b, false" })
+    void dotAllDotAfterAssertionShouldMatchAtLaterPosition(String regex, String value, boolean valid) {
+        Schema schema = REGISTRY.getSchema("{\"pattern\":\"" + regex + "\"}");
+        assertEquals(valid, schema.validate("\"" + value + "\"", InputFormat.JSON).isEmpty());
     }
 
     @ParameterizedTest
