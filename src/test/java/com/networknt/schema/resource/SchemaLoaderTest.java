@@ -17,10 +17,15 @@ package com.networknt.schema.resource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.util.Arrays;
+import java.util.Collections;
 
 import org.junit.jupiter.api.Test;
 
+import com.networknt.schema.AbsoluteIri;
 import com.networknt.schema.InvalidSchemaException;
 import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaLocation;
@@ -48,5 +53,95 @@ public class SchemaLoaderTest {
                 () -> factory.getSchema(SchemaLocation.of("classpath:schema/example-main.json")));
         assertEquals("classpath:schema/example-main.json",
                 invalidSchemaException.getError().getArguments()[0].toString());
+    }
+
+
+    @Test
+    void enablingRemoteFetchingDoesNotChangePreviouslyBuiltLoader() {
+        SchemaLoader.Builder builder = SchemaLoader.builder();
+        SchemaLoader offline = builder.build();
+        SchemaLoader online = builder.fetchRemoteResources().build();
+        AbsoluteIri iri = AbsoluteIri.of("https://example.invalid/schema");
+
+        assertEquals(Collections.emptyList(), offline.getResourceLoaders());
+        assertNull(offline.getSchemaResource(iri));
+        assertEquals(Arrays.asList(IriResourceLoader.getInstance()), online.getResourceLoaders());
+        // getSchemaResource only returns the input stream source; no network request is made.
+        assertNotNull(online.getSchemaResource(iri));
+    }
+
+    @Test
+    void repeatedBuildsDoNotAccumulateRemoteLoaders() {
+        SchemaLoader.Builder builder = SchemaLoader.builder().fetchRemoteResources();
+        SchemaLoader first = builder.build();
+        SchemaLoader second = builder.build();
+        SchemaLoader offline = builder.fetchRemoteResources(false).build();
+
+        assertEquals(Arrays.asList(IriResourceLoader.getInstance()), first.getResourceLoaders());
+        assertEquals(Arrays.asList(IriResourceLoader.getInstance()), second.getResourceLoaders());
+        assertEquals(Collections.emptyList(), offline.getResourceLoaders());
+        assertNull(offline.getSchemaResource(AbsoluteIri.of("https://example.invalid/schema")));
+    }
+
+    @Test
+    void builderChangesDoNotAffectPreviouslyBuiltLoaderLists() {
+        ResourceLoader firstResource = iri -> null;
+        ResourceLoader secondResource = iri -> null;
+        SchemaIdResolver firstResolver = iri -> null;
+        SchemaIdResolver secondResolver = iri -> null;
+        SchemaLoader.Builder builder = SchemaLoader.builder()
+                .resourceLoaders(loaders -> loaders.add(firstResource))
+                .schemaIdResolvers(resolvers -> resolvers.add(firstResolver));
+        SchemaLoader first = builder.build();
+        SchemaLoader second = builder.resourceLoaders(loaders -> loaders.add(secondResource))
+                .schemaIdResolvers(resolvers -> resolvers.add(secondResolver)).build();
+
+        assertEquals(Arrays.asList(firstResource), first.getResourceLoaders());
+        assertEquals(Arrays.asList(firstResolver), first.getSchemaIdResolvers());
+        assertEquals(Arrays.asList(firstResource, secondResource), second.getResourceLoaders());
+        assertEquals(Arrays.asList(firstResolver, secondResolver), second.getSchemaIdResolvers());
+    }
+
+    @Test
+    void changingBuiltLoaderListsDoesNotAffectBuilderOrAnotherLoader() {
+        ResourceLoader resource = iri -> null;
+        SchemaIdResolver resolver = iri -> null;
+        SchemaLoader.Builder builder = SchemaLoader.builder().resourceLoaders(loaders -> loaders.add(resource))
+                .schemaIdResolvers(resolvers -> resolvers.add(resolver));
+        SchemaLoader first = builder.build();
+        SchemaLoader second = builder.build();
+        first.getResourceLoaders().clear();
+        first.getSchemaIdResolvers().clear();
+
+        assertEquals(Arrays.asList(resource), second.getResourceLoaders());
+        assertEquals(Arrays.asList(resolver), second.getSchemaIdResolvers());
+        SchemaLoader third = builder.build();
+        assertEquals(Arrays.asList(resource), third.getResourceLoaders());
+        assertEquals(Arrays.asList(resolver), third.getSchemaIdResolvers());
+    }
+
+    @Test
+    void remoteFallbackRemainsLastWhenBuilderAddsResourceLoaders() {
+        ResourceLoader firstResource = iri -> null;
+        ResourceLoader secondResource = iri -> null;
+        SchemaLoader.Builder builder = SchemaLoader.builder()
+                .resourceLoaders(loaders -> loaders.add(firstResource)).fetchRemoteResources();
+        SchemaLoader first = builder.build();
+        SchemaLoader second = builder.resourceLoaders(loaders -> loaders.add(secondResource)).build();
+
+        assertEquals(Arrays.asList(firstResource, IriResourceLoader.getInstance()), first.getResourceLoaders());
+        assertEquals(Arrays.asList(firstResource, secondResource, IriResourceLoader.getInstance()),
+                second.getResourceLoaders());
+    }
+
+    @Test
+    void disablingAutomaticFetchingPreservesExplicitResourceLoader() {
+        IriResourceLoader explicit = new IriResourceLoader();
+        SchemaLoader.Builder builder = SchemaLoader.builder().resourceLoaders(loaders -> loaders.add(explicit));
+        SchemaLoader enabled = builder.fetchRemoteResources().build();
+        SchemaLoader disabled = builder.fetchRemoteResources(false).build();
+
+        assertEquals(Arrays.asList(explicit, IriResourceLoader.getInstance()), enabled.getResourceLoaders());
+        assertEquals(Arrays.asList(explicit), disabled.getResourceLoaders());
     }
 }

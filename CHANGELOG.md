@@ -45,6 +45,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- Reusing a `SchemaLoader.Builder` no longer modifies previously built loaders or adds duplicate automatic remote resource loaders.
 - Hierarchical validation output attaches details from repeated evaluations of the same subschema to the correct instance parent.
 - With Draft 7, `contentMediaType: application/json` now rejects empty or whitespace-only strings, including after Base64 decoding. [#1546](https://github.com/networknt/json-schema-validator/pull/1546)
 - Decode URI fragments before splitting JSON Pointer reference tokens, including percent-encoded leading slashes. Invalid UTF-8 and invalid tilde escapes in JSON Pointer references now raise an unresolved-reference error instead of potentially selecting another subschema. Schema location and legacy identifier parsing remain lenient. Percent escapes in bare pointers require two ASCII hex digits on every JDK. `Schema.getRefSchemaNode` returns `null` for unrelated documents. Use `~1` to reference a key containing a literal slash. [#1538](https://github.com/networknt/json-schema-validator/pull/1538)
