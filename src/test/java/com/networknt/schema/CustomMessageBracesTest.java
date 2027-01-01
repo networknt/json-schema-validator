@@ -1,6 +1,8 @@
 package com.networknt.schema;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.List;
 
@@ -72,6 +74,31 @@ class CustomMessageBracesTest {
     void stillFormatsValidChoices() {
         Error error = Error.builder().message("{0,choice,1#one item|1<{0} items}").arguments(2).build();
         assertEquals("2 items", error.getMessage());
+    }
+
+    @Test
+    void propagatesArgumentToStringFailureInSelectedChoice() {
+        ArrayIndexOutOfBoundsException failure = new ArrayIndexOutOfBoundsException();
+        Object argument = new Object() {
+            @Override
+            public String toString() {
+                throw failure;
+            }
+        };
+        Error error = Error.builder().message("{0,choice,0#{1}|1#one}").arguments(0, argument).build();
+        assertSame(failure, assertThrows(ArrayIndexOutOfBoundsException.class, error::getMessage));
+    }
+
+    @Test
+    void propagatesArgumentRetrievalFailure() {
+        ArrayIndexOutOfBoundsException failure = new ArrayIndexOutOfBoundsException();
+        Error error = new Error.Builder() {
+            @Override
+            protected Object[] getMessageArguments() {
+                throw failure;
+            }
+        }.message("Got {0}").build();
+        assertSame(failure, assertThrows(ArrayIndexOutOfBoundsException.class, error::getMessage));
     }
 
     @Test
