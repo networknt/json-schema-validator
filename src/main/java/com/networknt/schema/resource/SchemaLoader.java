@@ -246,12 +246,13 @@ public class SchemaLoader {
         }
 
         public SchemaLoader build() {
+            ResourceLoaders resourceLoaders = new ResourceLoaders(resourceLoadersBuilder.build());
             if (this.fetchRemoteResources) {
                 // This ensures the IriResourceLoader is added at the end
-                this.resourceLoadersBuilder.add(IriResourceLoader.getInstance());
+                resourceLoaders.add(IriResourceLoader.getInstance());
             }
-            return new SchemaLoader(schemaIdResolversBuilder.build(), resourceLoadersBuilder.build(), this.allow,
-                    this.block);
+            return new SchemaLoader(new SchemaIdResolvers(schemaIdResolversBuilder.build()), resourceLoaders,
+                    this.allow, this.block);
         }
     }
 }
