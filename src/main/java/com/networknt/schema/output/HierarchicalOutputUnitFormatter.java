@@ -145,12 +145,12 @@ public class HierarchicalOutputUnitFormatter {
             path = path.getParent();
         }
 
-        OutputUnit parent = root;
         while (!stack.isEmpty()) {
             NodePath current = stack.pop();
             if (!index.containsKey(current) && keys.containsKey(current)) {
                 // the index doesn't contain this path but this is a path with data
                 for (NodePath instanceLocation : keys.get(current)) {
+                    OutputUnit parent = findParent(current, instanceLocation, index, root);
                     OutputUnit child = new OutputUnit();
                     child.setValid(true);
                     child.setEvaluationPath(current.toString());
@@ -162,19 +162,23 @@ public class HierarchicalOutputUnitFormatter {
                     parent.getDetails().add(child);
                 }
             }
+        }
+    }
 
-            // If exists in the index this is the new parent
-            // Otherwise this is an evaluation path with no data and hence should be skipped
-            // InstanceLocation to OutputUnit
-            Map<NodePath, OutputUnit> result = index.get(current);
-            if (result != null) {
-                for (Entry<NodePath, OutputUnit> entry : result.entrySet()) {
-                    if (key.getInstanceLocation().startsWith(entry.getKey())) {
-                        parent = entry.getValue();
-                        break;
+    private static OutputUnit findParent(NodePath evaluationPath, NodePath instanceLocation,
+            Map<NodePath, Map<NodePath, OutputUnit>> index, OutputUnit root) {
+        // Choose the nearest reported evaluation ancestor for this child's own instance location.
+        for (NodePath path = evaluationPath.getParent(); path != null; path = path.getParent()) {
+            Map<NodePath, OutputUnit> candidates = index.get(path);
+            if (candidates != null) {
+                for (NodePath location = instanceLocation; location != null; location = location.getParent()) {
+                    OutputUnit parent = candidates.get(location);
+                    if (parent != null) {
+                        return parent;
                     }
                 }
             }
         }
+        return root;
     }
 }
