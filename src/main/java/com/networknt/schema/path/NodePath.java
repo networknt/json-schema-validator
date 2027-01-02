@@ -266,12 +266,33 @@ public class NodePath implements Comparable<NodePath>, Path {
 
     @Override
     public int compareTo(NodePath other) {
+        int result = comparePathNames(other);
+        if (result != 0) {
+            return result;
+        }
+        // Keep the existing depth and name ordering; disambiguate only equal names.
+        if (this.type != other.type) {
+            return Integer.compare(this.type == null ? -1 : this.type.ordinal(),
+                    other.type == null ? -1 : other.type.ordinal());
+        }
+        for (NodePath left = this, right = other; left != null; left = left.parent, right = right.parent) {
+            result = Integer.compare(left.pathSegmentIndex, right.pathSegmentIndex);
+            if (result != 0) {
+                return result;
+            }
+        }
+        return 0;
+    }
+
+    private int comparePathNames(NodePath other) {
         if (this.parent != null && other.parent == null) {
             return 1;
         } else if (this.parent == null && other.parent != null) {
             return -1;
         } else if (this.parent != null && other.parent != null) {
-            int result = this.parent.compareTo(other.parent);
+            // Preserve custom root comparison while deferring built-in structural ties.
+            int result = this.parent.getClass() == NodePath.class ? this.parent.comparePathNames(other.parent)
+                    : this.parent.compareTo(other.parent);
             if (result != 0) {
                 return result;
             }
