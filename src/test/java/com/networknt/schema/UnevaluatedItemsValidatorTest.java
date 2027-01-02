@@ -233,4 +233,27 @@ class UnevaluatedItemsValidatorTest {
                         + error.getEvaluationPath())
                 .collect(Collectors.toList());
     }
+
+    static Stream<Arguments> containsArguments() {
+        String contains = "{\"contains\":{\"type\":\"string\"},\"unevaluatedItems\":false}";
+        String tuple = "\":[true],\"contains\":{\"type\":\"string\"},\"unevaluatedItems\":{\"type\":\"integer\"}}";
+        return Stream.of(
+                // "contains" only evaluates items since Draft 2020-12
+                Arguments.of(SpecificationVersion.DRAFT_2019_09, contains, "[\"a\"]", 1),
+                Arguments.of(SpecificationVersion.DRAFT_2020_12, contains, "[\"a\"]", 0),
+                Arguments.of(SpecificationVersion.DRAFT_2019_09, contains, "[\"a\",1]", 2),
+                Arguments.of(SpecificationVersion.DRAFT_2020_12, contains, "[\"a\",1]", 1),
+                Arguments.of(SpecificationVersion.DRAFT_2019_09, "{\"items" + tuple, "[\"a\",1,\"b\"]", 1),
+                Arguments.of(SpecificationVersion.DRAFT_2019_09, "{\"items" + tuple, "[\"a\",1,2]", 0),
+                Arguments.of(SpecificationVersion.DRAFT_2020_12, "{\"prefixItems" + tuple, "[\"a\",1,\"b\"]", 0));
+    }
+
+    @ParameterizedTest
+    @MethodSource("containsArguments")
+    void containsEvaluatesItemsSinceDraft202012(SpecificationVersion version, String schemaData, String inputData,
+            int expectedErrors) {
+        Schema schema = SchemaRegistry.withDefaultDialect(version).getSchema(schemaData);
+        List<Error> messages = schema.validate(inputData, InputFormat.JSON);
+        assertEquals(expectedErrors, messages.size(), () -> messages.toString());
+    }
 }
