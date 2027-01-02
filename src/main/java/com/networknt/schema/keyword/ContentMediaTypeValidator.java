@@ -16,8 +16,11 @@
 
 package com.networknt.schema.keyword;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import tools.jackson.core.JacksonException;
@@ -38,7 +41,7 @@ import com.networknt.schema.utils.TypeFactory;
  */
 public class ContentMediaTypeValidator extends BaseKeywordValidator {
     private static final String PATTERN_STRING = "(application|audio|font|example|image|message|model|multipart|text|video|x-(?:[0-9A-Za-z!#$%&'*+.^_`|~-]+))/([0-9A-Za-z!#$%&'*+.^_`|~-]+)((?:[ \t]*;[ \t]*[0-9A-Za-z!#$%&'*+.^_`|~-]+=(?:[0-9A-Za-z!#$%&'*+.^_`|~-]+|\"(?:[^\"\\\\]|\\.)*\"))*)";
-    private static final Pattern PATTERN = Pattern.compile(PATTERN_STRING);
+    private static final Pattern PATTERN = Pattern.compile(PATTERN_STRING, Pattern.CASE_INSENSITIVE);
     private final String contentMediaType;
 
     /**
@@ -56,7 +59,11 @@ public class ContentMediaTypeValidator extends BaseKeywordValidator {
     }
 
     private boolean matches(String value) {
-        if ("application/json".equals(this.contentMediaType)) {
+        Matcher mediaType = PATTERN.matcher(this.contentMediaType);
+        if (!mediaType.matches()) {
+            return false;
+        }
+        if ("application".equalsIgnoreCase(mediaType.group(1)) && "json".equalsIgnoreCase(mediaType.group(2))) {
             // Validate content
             JsonNode node = this.parentSchema.getSchemaNode().get("contentEncoding");
             String encoding = null;
@@ -66,9 +73,12 @@ public class ContentMediaTypeValidator extends BaseKeywordValidator {
             String data = value;
             if ("base64".equals(encoding)) {
                 try {
-                    data = new String(Base64.getDecoder().decode(value), StandardCharsets.UTF_8);
-                } catch(IllegalArgumentException e) {
+                    data = StandardCharsets.UTF_8.newDecoder()
+                            .decode(ByteBuffer.wrap(Base64.getDecoder().decode(value))).toString();
+                } catch (IllegalArgumentException e) {
                     return true; // The contentEncoding keyword will report the failure
+                } catch (CharacterCodingException e) {
+                    return false; // The decoded bytes are not valid UTF-8
                 }
             }
             // Validate the json
@@ -77,11 +87,6 @@ public class ContentMediaTypeValidator extends BaseKeywordValidator {
             } catch (JacksonException e) {
                 return false;
             }
-        }
-        else if (!PATTERN.matcher(this.contentMediaType).matches()) {
-            return false;
-        } else {
-            // validate data
         }
         return true;
     }
