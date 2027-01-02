@@ -75,7 +75,7 @@ public class ClasspathResourceLoader implements ResourceLoader {
             }
             String resource = name;
             return () -> {
-                if (resource.isEmpty() || "/".equals(resource)) {
+                if (resource.chars().allMatch(c -> c == '/')) {
                     throw new FileNotFoundException(iri);
                 }
                 InputStream result = classLoader.getResourceAsStream(resource);

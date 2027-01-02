@@ -12,7 +12,11 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
-- Classpath and resource schema lookups no longer remove the first character of a missing resource name or load the classpath root for an empty resource path.
+- A custom error message with braces that are not valid `MessageFormat` arguments, such as `Use the form {name}`, is now reported as written. Reading it used to throw `IllegalArgumentException`.
+- Reusing a `SchemaLoader.Builder` no longer modifies previously built loaders or adds duplicate automatic remote resource loaders.
+- Classpath and resource schema lookups no longer remove the first character of a missing resource name or load the classpath root for an empty or slash-only resource path.
+- Hierarchical validation output attaches details from repeated evaluations of the same subschema to the correct instance parent.
+- The `uri`, `uri-reference`, `iri` and `iri-reference` formats now accept a host that is an RFC 3986 IPvFuture literal, such as `http://[v1.fe80::a+en1]/`, which `java.net.URI` cannot parse. A subclass of these formats sees no userinfo or port in `validate(URI)` for such a host, so it rejects one with a userinfo or a port unless it overrides the new `validateIpFuture` method.
 - With Draft 7, `contentMediaType: application/json` now rejects a string with no JSON value, such as an empty or blank one.
 - The `date` format now rejects signed or extended year representations such as `+02024-02-29`, even when their numeric year is within 0000-9999, as required by RFC 3339.
 - Validating walks now traverse unevaluated property subschemas so nested defaults and child listeners work. Preserve the original instance root and allow child listeners to add properties without interrupting traversal.

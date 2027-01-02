@@ -23,6 +23,8 @@ import java.io.ByteArrayInputStream;
 import java.io.FileNotFoundException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.Callable;
 
 import org.junit.jupiter.api.Test;
@@ -141,12 +143,28 @@ class ClasspathResourceLoaderTcclTest {
 
     @ParameterizedTest
     @ValueSource(strings = { "classpath:", "classpath:/", "classpath://", "classpath:///",
-            "resource:", "resource:/", "resource://", "resource:///" })
-    void emptyResourcePathThrowsFileNotFoundException(String iri) {
-        for (ClassLoader cl : new ClassLoader[] { blindClassLoader(), classLoaderWithResource("") }) {
-            ClasspathResourceLoader loader = new ClasspathResourceLoader(() -> cl);
-            InputStreamSource source = loader.getResource(AbsoluteIri.of(iri));
-            assertThrows(FileNotFoundException.class, source::getInputStream);
-        }
+            "classpath:////", "classpath://///", "classpath:////////",
+            "resource:", "resource:/", "resource://", "resource:///",
+            "resource:////", "resource://///", "resource:////////" })
+    void emptyResourcePathThrowsFileNotFoundException(String iri) throws Exception {
+        List<String> lookups = new ArrayList<>();
+        ClassLoader recording = new ClassLoader(null) {
+            @Override
+            public InputStream getResourceAsStream(String name) {
+                lookups.add(name);
+                return name.isEmpty() || "/".equals(name) ? new ByteArrayInputStream(new byte[] { 42 }) : null;
+            }
+        };
+        AbsoluteIri absoluteIri = AbsoluteIri.of(iri);
+        ClasspathResourceLoader loader = new ClasspathResourceLoader(() -> recording);
+        assertThrows(FileNotFoundException.class, loader.getResource(absoluteIri)::getInputStream);
+        assertEquals(List.of(), lookups);
+
+        withContextClassLoader(recording, () -> {
+            assertThrows(FileNotFoundException.class,
+                    ClasspathResourceLoader.getInstance().getResource(absoluteIri)::getInputStream);
+            assertEquals(List.of(), lookups);
+            return null;
+        });
     }
 }

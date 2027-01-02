@@ -31,9 +31,15 @@ import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import tools.jackson.core.JacksonException;
+import com.networknt.schema.output.HierarchicalOutputUnitFormatter;
 import com.networknt.schema.output.OutputUnit;
+import com.networknt.schema.output.OutputUnitData;
+import com.networknt.schema.output.OutputUnitKey;
+import com.networknt.schema.path.NodePath;
+import com.networknt.schema.path.PathType;
 import com.networknt.schema.serialization.JsonMapperFactory;
 
 /**
@@ -418,5 +424,90 @@ class OutputUnitTest {
         assertFalse(outputUnit.isValid());
         Object assertion = outputUnit.getErrors().get("type");
         assertInstanceOf(Error.class, assertion);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"[{\"x\":1},{\"x\":2}]", "[{\"x\":\"a\"},{\"x\":\"b\"}]",
+            "[{\"x\":1},{\"x\":\"b\"}]", "[{\"x\":\"a\"},{\"x\":2}]"})
+    void hierarchicalOutputGroupsDetailsByArrayItem(String input) {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema("""
+                {"items":{"title":"row","properties":{"x":{"title":"x","type":"integer"}}}}
+                """);
+        OutputUnit output = schema.validate(input, InputFormat.JSON, OutputFormat.HIERARCHICAL,
+                context -> context.executionConfig(config -> config.annotationCollectionEnabled(true)
+                        .annotationCollectionFilter(keyword -> true)));
+        assertEquals(2, output.getDetails().size());
+        for (int i = 0; i < 2; i++) {
+            String location = "/" + i;
+            OutputUnit row = output.getDetails().stream().filter(unit -> location.equals(unit.getInstanceLocation()))
+                    .findFirst().orElseThrow();
+            assertEquals("/items", row.getEvaluationPath());
+            assertNotNull(row.getDetails());
+            assertEquals(1, row.getDetails().size());
+            OutputUnit child = row.getDetails().get(0);
+            assertEquals(location + "/x", child.getInstanceLocation());
+            assertEquals("/items/properties/x", child.getEvaluationPath());
+            boolean invalid = JsonMapperFactory.getInstance().readTree(input).get(i).get("x").isString();
+            assertEquals(invalid, child.getErrors() != null && child.getErrors().containsKey("type"));
+        }
+    }
+
+    @Test
+    void hierarchicalOutputSkipsUnreportedAncestorsForEachArrayItem() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema("""
+                {"items":{"title":"row","properties":{"nested":{"items":{"title":"value"}}}}}
+                """);
+        OutputUnit output = schema.validate("[{\"nested\":[1,2]},{\"nested\":[3,4]}]", InputFormat.JSON,
+                OutputFormat.HIERARCHICAL, context -> context.executionConfig(config -> config
+                        .annotationCollectionEnabled(true).annotationCollectionFilter("title"::equals)));
+        assertTrue(output.isValid());
+        assertEquals(2, output.getDetails().size());
+        for (int i = 0; i < 2; i++) {
+            String location = "/" + i;
+            OutputUnit row = output.getDetails().get(i);
+            assertEquals(location, row.getInstanceLocation());
+            assertNotNull(row.getDetails());
+            assertEquals(List.of(location + "/nested/0", location + "/nested/1"),
+                    row.getDetails().stream().map(OutputUnit::getInstanceLocation).toList());
+            for (OutputUnit child : row.getDetails()) {
+                assertEquals("/items/properties/nested/items", child.getEvaluationPath());
+                assertEquals("value", child.getAnnotations().get("title"));
+            }
+        }
+    }
+
+    @Test
+    void hierarchicalOutputChoosesClosestMatchingInstanceAncestor() {
+        NodePath rootPath = new NodePath(PathType.JSON_POINTER);
+        NodePath parentPath = rootPath.append("items");
+        NodePath childPath = parentPath.append("properties").append("x");
+        OutputUnitData data = new OutputUnitData();
+        OutputUnitKey outer = new OutputUnitKey(parentPath, SchemaLocation.of("#/items"), rootPath);
+        OutputUnitKey inner = new OutputUnitKey(parentPath, SchemaLocation.of("#/items"), rootPath.append(0));
+        OutputUnitKey child = new OutputUnitKey(childPath, SchemaLocation.of("#/items/properties/x"),
+                rootPath.append(0).append("x"));
+        for (OutputUnitKey key : List.of(outer, inner, child)) {
+            data.getValid().put(key, true);
+            data.getAnnotations().put(key, Map.of("title", "value"));
+        }
+        OutputUnit output = HierarchicalOutputUnitFormatter.format(new OutputUnit(), data, rootPath);
+        assertEquals(2, output.getDetails().size());
+        OutputUnit innerUnit = output.getDetails().get(1);
+        assertEquals("/0", innerUnit.getInstanceLocation());
+        assertNotNull(innerUnit.getDetails());
+        assertEquals("/0/x", innerUnit.getDetails().get(0).getInstanceLocation());
+    }
+
+    @Test
+    void hierarchicalOutputFallsBackToRootWhenNoAncestorIsReported() {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema("""
+                {"items":{"properties":{"x":{"title":"value"}}}}
+                """);
+        OutputUnit output = schema.validate("[{\"x\":1},{\"x\":2}]", InputFormat.JSON, OutputFormat.HIERARCHICAL,
+                context -> context.executionConfig(config -> config.annotationCollectionEnabled(true)
+                        .annotationCollectionFilter("title"::equals)));
+        assertTrue(output.isValid());
+        assertEquals(List.of("/0/x", "/1/x"),
+                output.getDetails().stream().map(OutputUnit::getInstanceLocation).toList());
     }
 }
