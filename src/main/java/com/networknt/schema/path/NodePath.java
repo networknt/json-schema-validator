@@ -290,7 +290,9 @@ public class NodePath implements Comparable<NodePath>, Path {
         } else if (this.parent == null && other.parent != null) {
             return -1;
         } else if (this.parent != null && other.parent != null) {
-            int result = this.parent.comparePathNames(other.parent);
+            // Preserve custom root comparison while deferring built-in structural ties.
+            int result = this.parent.getClass() == NodePath.class ? this.parent.comparePathNames(other.parent)
+                    : this.parent.compareTo(other.parent);
             if (result != 0) {
                 return result;
             }

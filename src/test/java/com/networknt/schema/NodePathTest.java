@@ -185,6 +185,54 @@ class NodePathTest {
         assertTrue(root.append("a").compareTo(legacy.append("z")) < 0);
     }
 
+    private static class Root extends NodePath {
+        private final int id;
+
+        Root(int id) {
+            super(PathType.JSON_POINTER);
+            this.id = id;
+        }
+
+        @Override
+        public int compareTo(NodePath other) {
+            return other instanceof Root ? Integer.compare(this.id, ((Root) other).id) : super.compareTo(other);
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            return obj instanceof Root && this.id == ((Root) obj).id;
+        }
+
+        @Override
+        public int hashCode() {
+            return Integer.hashCode(this.id);
+        }
+    }
+
+    @Test
+    void compareToPreservesCustomRootOrdering() {
+        NodePath first = new Root(1).append("id");
+        NodePath second = new Root(2).append("id");
+        assertNotEquals(first, second);
+        assertTrue(first.compareTo(second) < 0);
+        assertTrue(second.compareTo(first) > 0);
+        assertEquals(2, new TreeSet<>(List.of(first, second)).size());
+
+        // Preserve root ordering even when descendant names would sort differently.
+        NodePath nestedFirst = first.append("z");
+        NodePath nestedSecond = second.append("a");
+        assertTrue(nestedFirst.compareTo(nestedSecond) < 0);
+        assertTrue(nestedSecond.compareTo(nestedFirst) > 0);
+        Map<NodePath, String> sorted = new TreeMap<>();
+        sorted.put(nestedFirst, "first");
+        sorted.put(nestedSecond, "second");
+        assertEquals(List.of(nestedFirst, nestedSecond), new ArrayList<>(sorted.keySet()));
+
+        NodePath equivalent = new Root(1).append("id");
+        assertEquals(first, equivalent);
+        assertEquals(0, first.compareTo(equivalent));
+    }
+
     @Test
     void compareToIsConsistentForMixedPaths() {
         List<NodePath> paths = new ArrayList<>();

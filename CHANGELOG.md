@@ -12,7 +12,10 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
-- `NodePath.compareTo` distinguishes paths with different path types or array indexes versus numeric property names without changing their existing depth and name ordering.
+- A custom error message with braces that are not valid `MessageFormat` arguments, such as `Use the form {name}`, is now reported as written. Reading it used to throw `IllegalArgumentException`.
+- Reusing a `SchemaLoader.Builder` no longer modifies previously built loaders or adds duplicate automatic remote resource loaders.
+- Hierarchical validation output attaches details from repeated evaluations of the same subschema to the correct instance parent.
+- The `uri`, `uri-reference`, `iri` and `iri-reference` formats now accept a host that is an RFC 3986 IPvFuture literal, such as `http://[v1.fe80::a+en1]/`, which `java.net.URI` cannot parse. A subclass of these formats sees no userinfo or port in `validate(URI)` for such a host, so it rejects one with a userinfo or a port unless it overrides the new `validateIpFuture` method.
 - With Draft 7, `contentMediaType: application/json` now rejects a string with no JSON value, such as an empty or blank one.
 - The `date` format now rejects signed or extended year representations such as `+02024-02-29`, even when their numeric year is within 0000-9999, as required by RFC 3339.
 - Validating walks now traverse unevaluated property subschemas so nested defaults and child listeners work. Preserve the original instance root and allow child listeners to add properties without interrupting traversal.
@@ -24,6 +27,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 - Malformed percent escapes in JSON Pointer references now raise `InvalidSchemaRefException` during `$ref` validation and `Schema.getRefSchemaNode` lookup. The exception includes the original reference and retains the decoder error as its cause. [#1532](https://github.com/networknt/json-schema-validator/issues/1532)
 - `$ref` now resolves numeric anchors such as Draft 4 `id: "#123"` and JSON Pointers with percent-encoded digits or tildes. Both `$ref` and `Schema.getRefSchemaNode` preserve literal `+` characters even alongside percent escapes.
 - A `$ref` whose JSON Pointer contains a number with a leading zero (`#/properties/01`), a number too large for an `int`, or an empty token after a number now resolves to that key instead of another one. Array indexes with leading zeros (such as `#/allOf/01`) no longer resolve, as required by RFC 6901.
+- `NodePath.compareTo` distinguishes paths with different path types or array indexes versus numeric property names without changing their existing depth and name ordering.
 - `idn-hostname` now applies nontransitional UTS #46 mapping (Unicode 16.0) and NFC normalization before IDNA2008 checks. This accepts names such as `EXAMPLE.com` and `Bücher.example`. `hostname` and `idn-email` are unchanged. [#1526](https://github.com/networknt/json-schema-validator/issues/1526)
 - Walking with property or array defaults now inserts a copy of the `default` value. Changing an object or array in the walked document no longer changes the schema or the defaults applied to later documents.
 - With `typeLoose` enabled, the built-in `multipleOf` validator now checks numeric strings with exponents outside the `BigDecimal` range exactly instead of throwing `NumberFormatException`. Subclasses retain the previous exception behavior. [#1517](https://github.com/networknt/json-schema-validator/issues/1517)
