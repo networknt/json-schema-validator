@@ -127,4 +127,21 @@ class IriCharacterFormatTest {
         assertEquals(12, exception[0].getIndex());
         assertEquals(' ', value.charAt(exception[0].getIndex()));
     }
+
+    @Test
+    void exceptionIndexPointsIntoIPvFutureValue() {
+        String value = "http://[v1.x]/\u3000\u3000a b";
+        URISyntaxException[] exception = new URISyntaxException[1];
+        Format format = new IriFormat() {
+            @Override
+            protected boolean handleException(URISyntaxException e) {
+                exception[0] = e;
+                return super.handleException(e);
+            }
+        };
+        assertFalse(format.matches(null, value));
+        assertEquals(value, exception[0].getInput());
+        assertEquals(17, exception[0].getIndex());
+        assertEquals(' ', value.charAt(exception[0].getIndex()));
+    }
 }

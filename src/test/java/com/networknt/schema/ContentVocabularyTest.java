@@ -179,7 +179,9 @@ class ContentVocabularyTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"application/json", "Application/JSON", "application/JSON", "APPLICATION/JSON"})
+    @ValueSource(strings = {"application/json", "Application/JSON", "application/JSON", "APPLICATION/JSON",
+            "Application/JSON; charset=UTF-8", "application/json; charset=\"UTF-8\"",
+            "APPLICATION/JSON ; Charset=UTF-8; example=\"a;b\""})
     void draft7JsonMediaTypeIsCaseInsensitive(String mediaType) {
         Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7).getSchema(
                 MAPPER.createObjectNode().put("contentMediaType", mediaType));
@@ -196,6 +198,17 @@ class ContentVocabularyTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"Application/JSON; charset=UTF-8", "application/json; charset=\"UTF-8\"",
+            "APPLICATION/JSON ; Charset=UTF-8; example=\"a;b\""})
+    void draft7JsonMediaTypeWithParametersRejectsMalformedUtf8(String mediaType) {
+        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7).getSchema(
+                MAPPER.createObjectNode().put("contentMediaType", mediaType).put("contentEncoding", "base64"));
+        assertTrue(schema.validate(StringNode.valueOf("e30=")).isEmpty());
+        assertEquals(List.of("contentMediaType"), schema.validate(StringNode.valueOf("Iv8i"))
+                .stream().map(Error::getKeyword).toList());
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"Text/plain", "APPLICATION/JWT", "X-Custom/data", "TEXT/plain; Charset=UTF-8"})
     void draft7AcceptsCaseInsensitiveNonJsonMediaTypes(String mediaType) {
         Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7).getSchema(
@@ -204,7 +217,8 @@ class ContentVocabularyTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"appl\u0131cation/json", "appl\u0130cation/json", "application/", "TEXT/plain; broken"})
+    @ValueSource(strings = {"appl\u0131cation/json", "appl\u0130cation/json", "application/", "TEXT/plain; broken",
+            "Application/JSON; charset", "application/json; charset="})
     void draft7RejectsInvalidMediaTypes(String mediaType) {
         Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7).getSchema(
                 MAPPER.createObjectNode().put("contentMediaType", mediaType));

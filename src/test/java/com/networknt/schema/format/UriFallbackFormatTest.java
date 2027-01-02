@@ -17,6 +17,7 @@ package com.networknt.schema.format;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
@@ -103,6 +104,137 @@ class UriFallbackFormatTest {
         };
         assertFalse(format.matches(null, "  http:// "));
         assertEquals("  http:// ", input[0]);
+    }
+
+    @Test
+    void subclassGetsIPvFutureValueUnchanged() {
+        String value = "http://[v1.x]/a b";
+        URISyntaxException[] exception = new URISyntaxException[1];
+        AbstractRFC3986Format format = new UriReferenceFormat() {
+            @Override
+            protected boolean handleException(URISyntaxException e) {
+                exception[0] = e;
+                return super.handleException(e);
+            }
+        };
+        assertFalse(format.matches(null, value));
+        assertEquals(value, exception[0].getInput());
+        assertEquals(15, exception[0].getIndex());
+        assertEquals(' ', value.charAt(exception[0].getIndex()));
+    }
+
+    @Test
+    void subclassDoesNotSeeIPvFutureAsIPv6() {
+        // a custom format for the IPv6 host [::] only
+        AbstractRFC3986Format format = new AbstractRFC3986Format() {
+            @Override
+            protected boolean validate(URI uri) {
+                return "[::]".equals(uri.getHost());
+            }
+
+            @Override
+            public String getName() {
+                return "unspecified-host-uri";
+            }
+        };
+        assertTrue(format.matches(null, "http://[::]/"));
+        assertFalse(format.matches(null, "http://[v1.x]/"));
+    }
+
+    @Test
+    void iriSubclassDoesNotSeeIPvFutureAsIPv6() {
+        AbstractRFC3987Format format = new AbstractRFC3987Format() {
+            @Override
+            protected boolean validateIri(URI uri) {
+                return "[::]".equals(uri.getHost());
+            }
+
+            @Override
+            public String getName() {
+                return "unspecified-host-iri";
+            }
+        };
+        assertTrue(format.matches(null, "http://[::]/\u00E9"));
+        assertFalse(format.matches(null, "http://[v1.x]/\u00E9"));
+    }
+
+    @Test
+    void subclassGetsIPvFutureAuthority() {
+        String[] authority = new String[2];
+        AbstractRFC3986Format format = new UriFormat() {
+            @Override
+            protected boolean validate(URI uri) {
+                authority[0] = uri.getHost();
+                authority[1] = uri.getAuthority();
+                return super.validate(uri);
+            }
+        };
+        assertTrue(format.matches(null, "http://[v1.fe80::a+en1]/p"));
+        assertNull(authority[0]);
+        assertEquals("[v1.fe80::a+en1]", authority[1]);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "http://[v1.x]/, true",
+            "http://u@[v1.x]/, false",
+            "http://[v1.x]:8080/, false",
+            "http://u@[v1.x]:8080/, false",
+            "http://u:p@[v1.x]:/, false"
+    })
+    void subclassKeepsUserInfoAndPortRestrictions(String value, boolean valid) {
+        // validate(URI) cannot see the userinfo or the port of an IPvFuture authority
+        AbstractRFC3986Format format = new UriFormat() {
+            @Override
+            protected boolean validate(URI uri) {
+                return super.validate(uri) && uri.getUserInfo() == null && uri.getPort() == -1;
+            }
+        };
+        assertEquals(valid, format.matches(null, value));
+        assertTrue(format.matches(null, "http://[::1]/"));
+        assertFalse(format.matches(null, "http://u@[::1]:8080/"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "http://[v1.x]/\u00E9, true",
+            "http://u@[v1.x]/\u00E9, false",
+            "http://[v1.x]:8080/\u00E9, false",
+            "http://u@[v1.x]:8080/\u00E9, false"
+    })
+    void iriSubclassKeepsUserInfoAndPortRestrictions(String value, boolean valid) {
+        AbstractRFC3986Format format = new IriFormat() {
+            @Override
+            protected boolean validateIri(URI uri) {
+                return super.validateIri(uri) && uri.getUserInfo() == null && uri.getPort() == -1;
+            }
+        };
+        assertEquals(valid, format.matches(null, value));
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {
+            "http://[v1.x]/ | null | [v1.x] | null",
+            "http://u:p%41@[VF.fe80::a+en1]:8080/p?q | u:p%41 | [VF.fe80::a+en1] | 8080",
+            "//@[v1.x]:/ | '' | [v1.x] | ''",
+            "http://u@[v1.x]?q | u | [v1.x] | null"
+    }, delimiter = '|', nullValues = "null")
+    void subclassGetsIPvFutureParts(String value, String userInfo, String host, String port) {
+        String[] parts = new String[3];
+        AbstractRFC3986Format format = new UriReferenceFormat() {
+            @Override
+            protected boolean validateIpFuture(URI uri, String actualUserInfo, String actualHost,
+                    String actualPort) {
+                parts[0] = actualUserInfo;
+                parts[1] = actualHost;
+                parts[2] = actualPort;
+                return validate(uri);
+            }
+        };
+        assertTrue(format.matches(null, value));
+        assertEquals(userInfo, parts[0]);
+        assertEquals(host, parts[1]);
+        assertEquals(port, parts[2]);
     }
 
     @Test
