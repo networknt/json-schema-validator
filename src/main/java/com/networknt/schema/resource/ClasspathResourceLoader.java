@@ -75,7 +75,9 @@ public class ClasspathResourceLoader implements ResourceLoader {
             }
             String resource = name;
             return () -> {
-                if (resource.chars().allMatch(c -> c == '/')) {
+                // Some class loaders return a directory listing for a root or directory path.
+                String lastSegment = resource.substring(resource.lastIndexOf('/') + 1);
+                if (lastSegment.isEmpty() || lastSegment.equals(".") || lastSegment.equals("..")) {
                     throw new FileNotFoundException(iri);
                 }
                 InputStream result = classLoader.getResourceAsStream(resource);

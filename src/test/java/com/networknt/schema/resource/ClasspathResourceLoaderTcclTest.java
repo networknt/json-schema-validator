@@ -115,6 +115,37 @@ class ClasspathResourceLoaderTcclTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = { ".schema.json", "./schema.json", "schemas/./schema.json", "schemas/../schema.json" })
+    void preservesExactFileNamesContainingDots(String name) throws Exception {
+        ClasspathResourceLoader loader = new ClasspathResourceLoader(() -> classLoaderWithResource(name));
+        try (InputStream in = loader.getResource(AbsoluteIri.of("classpath:" + name)).getInputStream()) {
+            assertEquals(42, in.read());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "classpath:/schema.json", "resource:/schema.json" })
+    void exactResourceNameWinsBeforeLeadingSlashFallback(String iri) throws Exception {
+        ClassLoader bothNames = new ClassLoader(null) {
+            @Override
+            public InputStream getResourceAsStream(String name) {
+                return switch (name) {
+                    case "/schema.json" -> new ByteArrayInputStream(new byte[] { 42 });
+                    case "schema.json" -> new ByteArrayInputStream(new byte[] { 7 });
+                    default -> null;
+                };
+            }
+        };
+        withContextClassLoader(bothNames, () -> {
+            InputStreamSource source = ClasspathResourceLoader.getInstance().getResource(AbsoluteIri.of(iri));
+            try (InputStream in = source.getInputStream()) {
+                assertEquals(42, in.read());
+            }
+            return null;
+        });
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = { "classpath:", "classpath:/", "classpath://", "classpath:///",
             "resource:", "resource:/", "resource://", "resource:///" })
     void explicitClassLoaderResolvesOnlyRequestedResource(String prefix) throws Exception {
@@ -145,14 +176,18 @@ class ClasspathResourceLoaderTcclTest {
     @ValueSource(strings = { "classpath:", "classpath:/", "classpath://", "classpath:///",
             "classpath:////", "classpath://///", "classpath:////////",
             "resource:", "resource:/", "resource://", "resource:///",
-            "resource:////", "resource://///", "resource:////////" })
-    void emptyResourcePathThrowsFileNotFoundException(String iri) throws Exception {
+            "resource:////", "resource://///", "resource:////////",
+            "classpath:.", "classpath:./", "classpath:/./", "classpath:/.//", "classpath:.//.",
+            "resource:.", "resource:./", "resource:/./", "resource:/.//", "resource:.//.",
+            "classpath:..", "resource:..", "classpath:schemas/", "resource:schemas/",
+            "classpath:schemas/.", "resource:schemas/.." })
+    void emptyOrDirectoryPathFailsBeforeClassLoaderLookup(String iri) throws Exception {
         List<String> lookups = new ArrayList<>();
         ClassLoader recording = new ClassLoader(null) {
             @Override
             public InputStream getResourceAsStream(String name) {
                 lookups.add(name);
-                return name.isEmpty() || "/".equals(name) ? new ByteArrayInputStream(new byte[] { 42 }) : null;
+                return new ByteArrayInputStream(new byte[] { 42 });
             }
         };
         AbsoluteIri absoluteIri = AbsoluteIri.of(iri);
