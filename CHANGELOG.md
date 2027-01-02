@@ -12,6 +12,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 ### Fixed
 
+- With Draft 2019-09, `unevaluatedItems` now also applies to the items that match `contains`. Only Draft 2020-12 and later treat those items as evaluated.
 - A custom error message with braces that are not valid `MessageFormat` arguments, such as `Use the form {name}`, is now reported as written. Reading it used to throw `IllegalArgumentException`.
 - Reusing a `SchemaLoader.Builder` no longer modifies previously built loaders or adds duplicate automatic remote resource loaders.
 - `classpath:` and `resource:` lookups strip only a leading slash on retry. Empty paths, trailing slashes and final `.` or `..` segments now raise `FileNotFoundException`.

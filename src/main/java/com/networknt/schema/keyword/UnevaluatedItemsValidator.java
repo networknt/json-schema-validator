@@ -157,7 +157,8 @@ public class UnevaluatedItemsValidator extends BaseKeywordValidator {
         if (!valid) {
             int currentErrors = executionContext.getErrors().size();
             // Get all the "contains" for the instanceLocation
-            List<Annotation> contains = instanceLocationAnnotations.stream()
+            // In Draft 2019-09 "contains" has no annotation result and does not evaluate items
+            List<Annotation> contains = !isMinV202012 ? Collections.emptyList() : instanceLocationAnnotations.stream()
                     .filter(a -> "contains".equals(a.getKeyword())).filter(schemaNodeAnnotationFilter)
                     .filter(adjacentEvaluationPathFilter).filter(validEvaluationPathFilter).collect(Collectors.toList());
 
