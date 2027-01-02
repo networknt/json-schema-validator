@@ -14,6 +14,7 @@ This project does not adhere to [Semantic Versioning](https://semver.org/) and m
 
 - A custom error message with braces that are not valid `MessageFormat` arguments, such as `Use the form {name}`, is now reported as written. Reading it used to throw `IllegalArgumentException`.
 - Reusing a `SchemaLoader.Builder` no longer modifies previously built loaders or adds duplicate automatic remote resource loaders.
+- `classpath:` and `resource:` lookups strip only a leading slash on retry. Empty paths, trailing slashes and final `.` or `..` segments now raise `FileNotFoundException`.
 - Hierarchical validation output attaches details from repeated evaluations of the same subschema to the correct instance parent.
 - The `uri`, `uri-reference`, `iri` and `iri-reference` formats now accept a host that is an RFC 3986 IPvFuture literal, such as `http://[v1.fe80::a+en1]/`, which `java.net.URI` cannot parse. A subclass of these formats sees no userinfo or port in `validate(URI)` for such a host, so it rejects one with a userinfo or a port unless it overrides the new `validateIpFuture` method.
 - With Draft 7, `contentMediaType: application/json` now rejects a string with no JSON value, such as an empty or blank one.
